@@ -1,5 +1,39 @@
 import 'api_constants.dart';
 
+class PreciseReferenceCapabilities {
+  const PreciseReferenceCapabilities({
+    this.supported = false,
+    this.availableInInpainting = false,
+    this.resizesImages = false,
+    this.bucketsImages = false,
+    this.supportsFidelity = false,
+    this.strengthSliderMax = 1.0,
+    this.supportsOutfit = false,
+  });
+
+  static const none = PreciseReferenceCapabilities();
+  static const v45 = PreciseReferenceCapabilities(
+    supported: true,
+    availableInInpainting: true,
+    resizesImages: true,
+    supportsFidelity: true,
+  );
+  static const v5 = PreciseReferenceCapabilities(
+    supported: true,
+    bucketsImages: true,
+    strengthSliderMax: 5.0,
+    supportsOutfit: true,
+  );
+
+  final bool supported;
+  final bool availableInInpainting;
+  final bool resizesImages;
+  final bool bucketsImages;
+  final bool supportsFidelity;
+  final double strengthSliderMax;
+  final bool supportsOutfit;
+}
+
 /// 请求体使用的提示词结构。
 enum PromptStructure {
   /// V3 及更早：顶层 `uc`、`sm`、`sm_dyn`。
@@ -66,7 +100,7 @@ class ModelCapabilities {
     this.maxCharacters = 0,
     this.supportsVibeTransfer = false,
     this.supportsEncodedVibeTransfer = false,
-    this.supportsPreciseReference = false,
+    this.preciseReference = PreciseReferenceCapabilities.none,
     this.hasInpaintingVariant = true,
     this.supportsImg2ImgInpainting = false,
     this.supportsTransparentBackground = false,
@@ -117,7 +151,7 @@ class ModelCapabilities {
   /// V3 支持传统 Vibe Transfer，但直接在生成请求中携带原图；只有 V4+
   /// 需要先调用编码接口，并支持缓存编码、强度标准化及相应 Anlas 费用。
   final bool supportsEncodedVibeTransfer;
-  final bool supportsPreciseReference;
+  final PreciseReferenceCapabilities preciseReference;
 
   final bool hasInpaintingVariant;
 
@@ -299,7 +333,7 @@ class ModelCapabilityRegistry {
     maxCharacters: 6,
     supportsVibeTransfer: true,
     supportsEncodedVibeTransfer: true,
-    supportsPreciseReference: true,
+    preciseReference: PreciseReferenceCapabilities.v45,
     supportsImg2ImgInpainting: true,
     supportsEnhancePromptAdd: true,
     supportsTextRendering: true,
@@ -320,7 +354,7 @@ class ModelCapabilityRegistry {
     maxCharacters: 6,
     supportsVibeTransfer: true,
     supportsEncodedVibeTransfer: true,
-    supportsPreciseReference: true,
+    preciseReference: PreciseReferenceCapabilities.v45,
     supportsImg2ImgInpainting: true,
     supportsEnhancePromptAdd: true,
     supportsTextRendering: true,
@@ -329,10 +363,7 @@ class ModelCapabilityRegistry {
     cfgDelaySigma: 58.0,
   );
 
-  /// V5 Curated（正式版，网页端 build 65441ab-production 实测）。
-  ///
-  /// Vibe 与角色参考正式版明确不支持；端到端 ×2 放大未上线，增强 max 档
-  /// 保留。基础价在现代公式之上乘 1.5，Opus 免费受配额池限制。
+  /// V5 精准参考能力按正式站构建 b2fe159 登记。
   static const ModelCapabilities v5Curated = ModelCapabilities(
     id: ImageModels.animeDiffusionV5Curated,
     promptStructure: PromptStructure.v4,
@@ -344,6 +375,7 @@ class ModelCapabilityRegistry {
     defaultSteps: 28,
     randomPromptProfile: RandomPromptProfile.characterPrompts,
     maxCharacters: maximumCharacterCount,
+    preciseReference: PreciseReferenceCapabilities.v5,
     supportsImg2ImgInpainting: true,
     supportsTransparentBackground: true,
     supportsMaxEnhance: true,
@@ -371,6 +403,7 @@ class ModelCapabilityRegistry {
     defaultSteps: 28,
     randomPromptProfile: RandomPromptProfile.characterPrompts,
     maxCharacters: maximumCharacterCount,
+    preciseReference: PreciseReferenceCapabilities.v5,
     supportsImg2ImgInpainting: true,
     supportsTransparentBackground: true,
     supportsMaxEnhance: true,

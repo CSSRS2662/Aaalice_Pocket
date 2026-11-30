@@ -9,6 +9,7 @@ import '../../../core/services/anlas_calculator.dart';
 import '../../../data/models/image/image_params.dart';
 import '../../../data/models/queue/replication_task.dart';
 import '../../../data/models/queue/replication_task_generation_snapshot.dart';
+import '../../../data/models/user/user_subscription.dart';
 import '../../../data/models/queue/replication_task_status.dart';
 import '../../providers/image_generation_provider.dart';
 import '../../providers/queue_execution_provider.dart';
@@ -479,7 +480,7 @@ class QueueToolbox {
         smeaDyn: params.effectiveSmeaDyn,
         model: params.model,
         subscriptionTier: tier,
-        opusQuotaExhausted: subscription?.usage?.isNegative ?? false,
+        opusQuotaExhausted: subscription?.usage?.isExhausted ?? false,
         strength: switch (params.action) {
           ImageGenerationAction.img2img => params.strength,
           ImageGenerationAction.infill => params.inpaintStrength,

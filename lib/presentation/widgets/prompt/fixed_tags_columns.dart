@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../../core/agent/resources/agent_chat_resource_reference.dart';
@@ -12,21 +10,16 @@ import '../../agent_chat/widgets/agent_resource_drop_region.dart';
 import '../../providers/fixed_tags_provider.dart';
 import '../../providers/fixed_tags_sort_provider.dart';
 import '../../themes/core/layered_surface_style.dart';
-import '../common/grid_column_count.dart';
 import '../common/themed_input.dart';
 import '../tag_library/library_group_style.dart';
 import '../tag_library/tag_library_entry_hover_preview.dart';
 import 'fixed_tag_category_sections.dart';
 import 'fixed_tag_chip.dart';
+import 'fixed_tag_recent_sliver.dart';
 import 'fixed_tags_dialog_controller.dart';
 import 'fixed_tags_dialog_models.dart';
 
 const fixedTagColumnGap = 28.0;
-const _gridSpacing = 8.0;
-const _gridPadding = 12.0;
-
-/// Three columns where they fit; narrower panes and large text get fewer.
-const _preferredColumns = 3;
 
 class FixedTagsColumns extends StatelessWidget {
   const FixedTagsColumns({
@@ -398,23 +391,12 @@ class _EntryGrid extends StatelessWidget {
     final linkCounts = _linkCounts(config.data.state);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final textScaler = MediaQuery.textScalerOf(context);
-        final textScale = textScaler.scale(14) / 14;
-        final width = math.max(0.0, constraints.maxWidth - _gridPadding * 2);
-        final columns = GridColumnCount.resolve(
-          width: width,
-          preferred: _preferredColumns,
-          spacing: _gridSpacing,
-          minCellWidth: 92 * textScale.clamp(1.0, 3.0),
+        final gridDelegate = FixedTagChip.gridDelegateFor(
+          context,
+          constraints.maxWidth - FixedTagChip.gridPadding * 2,
         );
-        final extent = FixedTagChip.extentFor(context, textScaler: textScaler);
         SliverGrid grid(List<FixedTagEntry> entries) => SliverGrid(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisExtent: extent,
-            mainAxisSpacing: _gridSpacing,
-            crossAxisSpacing: _gridSpacing,
-          ),
+          gridDelegate: gridDelegate,
           delegate: SliverChildBuilderDelegate(
             (context, index) => _gridItem(
               context,
@@ -428,6 +410,10 @@ class _EntryGrid extends StatelessWidget {
           key: ValueKey('fixed-tags-grid-${config.promptType.name}'),
           controller: config.scrollController,
           slivers: [
+            FixedTagRecentSliver(
+              promptType: config.promptType,
+              onShowDetails: config.commands.showDetails,
+            ),
             if (config.entries.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -459,9 +445,9 @@ class _EntryGrid extends StatelessWidget {
                   ),
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(
-                      _gridPadding,
+                      FixedTagChip.gridPadding,
                       4,
-                      _gridPadding,
+                      FixedTagChip.gridPadding,
                       8,
                     ),
                     sliver: grid(section.entries),
@@ -470,9 +456,9 @@ class _EntryGrid extends StatelessWidget {
               else
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(
-                    _gridPadding,
+                    FixedTagChip.gridPadding,
                     6,
-                    _gridPadding,
+                    FixedTagChip.gridPadding,
                     8,
                   ),
                   sliver: grid(config.entries),
@@ -611,7 +597,12 @@ class _ReorderList extends StatelessWidget {
     return ReorderableListView.builder(
       key: ValueKey('fixed-tags-reorder-${config.promptType.name}'),
       scrollController: config.scrollController,
-      padding: const EdgeInsets.fromLTRB(_gridPadding, 4, _gridPadding, 16),
+      padding: const EdgeInsets.fromLTRB(
+        FixedTagChip.gridPadding,
+        4,
+        FixedTagChip.gridPadding,
+        16,
+      ),
       buildDefaultDragHandles: false,
       itemCount: entries.length,
       itemBuilder: (context, index) => _ReorderRow(

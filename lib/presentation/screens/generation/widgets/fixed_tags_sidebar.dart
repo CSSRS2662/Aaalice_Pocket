@@ -19,6 +19,7 @@ import '../../../widgets/common/app_toast.dart';
 import '../../../widgets/common/themed_confirm_dialog.dart';
 import '../../../widgets/common/tile_action_button.dart';
 import '../../../widgets/prompt/fixed_tag_category_sections.dart';
+import '../../../widgets/prompt/fixed_tag_recent_sliver.dart';
 import '../../../widgets/prompt/fixed_tag_edit_dialog.dart';
 import '../../../widgets/tag_library/tag_library_picker_dialog.dart';
 import 'sidebar_entry_tile.dart';
@@ -508,6 +509,7 @@ class _FixedTagsSidebarState extends ConsumerState<FixedTagsSidebar> {
         key: _positiveGroupsKey,
         keyPrefix: 'fixed-tags-positive',
         sections: sections,
+        recent: FixedTagRecentSliver(onShowDetails: _editEntry),
         isListMode: isListMode,
         forceExpanded: _searchQuery.trim().isNotEmpty,
         controller: _positiveScrollController,
@@ -1323,6 +1325,7 @@ class _GroupedFixedTagCollection extends StatefulWidget {
     super.key,
     required this.keyPrefix,
     required this.sections,
+    this.recent = const SliverToBoxAdapter(),
     required this.isListMode,
     required this.forceExpanded,
     required this.controller,
@@ -1335,6 +1338,7 @@ class _GroupedFixedTagCollection extends StatefulWidget {
 
   final String keyPrefix;
   final List<_TagSection> sections;
+  final Widget recent;
   final bool isListMode;
   final bool forceExpanded;
   final ScrollController controller;
@@ -1394,25 +1398,27 @@ class _GroupedFixedTagCollectionState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (widget.sections.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-            widget.emptyText,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      );
-    }
-
     return CustomScrollView(
       key: ValueKey('${widget.keyPrefix}-group-list'),
       controller: widget.controller,
       slivers: [
+        widget.recent,
+        if (widget.sections.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  widget.emptyText,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(6, 2, 6, 10),
           sliver: SliverMainAxisGroup(

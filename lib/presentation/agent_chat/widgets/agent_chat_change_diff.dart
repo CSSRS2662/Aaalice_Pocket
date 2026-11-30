@@ -97,6 +97,7 @@ class AgentChatChangeDiff extends StatelessWidget {
       switch (field) {
         'name' => l10n.fixedTags_name,
         'content' => l10n.fixedTags_content,
+        'exclusion_zones' => l10n.promptExclusion_zone,
         'tags' => l10n.tagLibrary_tags,
         'category' => l10n.common_category,
         'parent' => l10n.agentChat_changeParent,

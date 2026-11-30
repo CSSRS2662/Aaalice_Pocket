@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'user_subscription.freezed.dart';
@@ -110,8 +112,7 @@ class OpusUsageInfo with _$OpusUsageInfo {
     /// 配额是否已透支
     @Default(false) bool isNegative,
 
-    /// 当前回充速度：每回充 1% 需要的秒数。网页端按 86400 / 该值显示
-    /// “每天回充多少”，它不是倒计时（连续请求时保持不变）。
+    /// 服务端报告的每回充 1% 所需秒数，作为回充估算的初始值。
     @Default(0) double timeUntilNextPercent,
 
     /// 另行购买的额外配额百分比（网页端最多 400%），与 [percent] 一起计入
@@ -121,6 +122,16 @@ class OpusUsageInfo with _$OpusUsageInfo {
 
   factory OpusUsageInfo.fromJson(Map<String, dynamic> json) =>
       _$OpusUsageInfoFromJson(json);
+}
+
+extension OpusUsageBalance on OpusUsageInfo {
+  double get regularPercent => isNegative ? math.min(0, percent) : percent;
+
+  double get extraPercent => math.max(0, purchasedPercent);
+
+  double get availablePercent => math.max(0, regularPercent) + extraPercent;
+
+  bool get isExhausted => availablePercent <= 0;
 }
 
 /// Anlas 训练步数信息

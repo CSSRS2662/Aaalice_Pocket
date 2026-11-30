@@ -27,8 +27,7 @@ extension ImageGenerationActionExtension on ImageGenerationAction {
   }
 }
 
-/// Precise Reference 配置 (仅 V4+ 模型支持)
-/// 支持 Character/Style/CharacterAndStyle 三种类型
+/// 精准参考图片配置
 @freezed
 class PreciseReference with _$PreciseReference {
   const factory PreciseReference({
@@ -38,7 +37,9 @@ class PreciseReference with _$PreciseReference {
     /// Precise Reference 类型
     required PreciseRefType type,
 
-    /// 参考强度（数值输入不设前端上下限，滑条范围 0-1）
+    bool? preferSameOutfit,
+
+    /// 参考强度的数值输入不限范围，滑条上限由模型决定。
     @Default(1.0) double strength,
 
     /// 保真度（数值输入不设前端上下限，滑条范围 0-1）
@@ -281,6 +282,13 @@ extension ImageParamsExtension on ImageParams {
   /// 当前模型的能力描述
   ModelCapabilities get capabilities => ModelCapabilityRegistry.of(model);
 
+  String get requestModel => action == ImageGenerationAction.infill
+      ? ImageModels.resolveInpaintingModel(ImageModels.resolveBaseModel(model))
+      : model;
+
+  PreciseReferenceCapabilities get requestPreciseReferenceCapabilities =>
+      ModelCapabilityRegistry.of(requestModel).preciseReference;
+
   /// 检查是否为 V3 模型
   bool get isV3Model =>
       model.contains('diffusion-3') || model.contains('diffusion-furry-3');
@@ -409,9 +417,6 @@ extension ImageParamsExtension on ImageParams {
 
   /// 计算 Precise Reference 数量 (消耗 Anlas)
   int get preciseReferenceCount => enabledPreciseReferences.length;
-
-  /// 计算 Precise Reference 成本 (每张 5 Anlas)
-  int get preciseReferenceCost => preciseReferenceCount * 5;
 
   /// 启用的 V4 Vibe Transfer 参考。
   List<VibeReference> get enabledVibeReferencesV4 =>

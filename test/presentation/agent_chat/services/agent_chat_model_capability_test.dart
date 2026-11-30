@@ -365,6 +365,37 @@ void main() {
     expect(next.model.contextWindow, 500000);
   });
 
+  test('GPT-6.2 uses the provider context and supported reasoning levels', () {
+    final codex = ProviderPreset.chatgptCodex.createConfig(id: 'chatgpt');
+    final openAi = ProviderPreset.openaiResponses.createConfig(id: 'openai');
+    for (final (model, codexContext) in [
+      ('gpt-6.2-astra', 272000),
+      ('gpt-6.2-sol', 500000),
+    ]) {
+      final codexCapability = AgentChatModelCapability.resolve(codex, model);
+      final apiCapability = AgentChatModelCapability.resolve(openAi, model);
+      expect(codexCapability.model.contextWindow, codexContext);
+      expect(codexCapability.model.maxTokens, 128000);
+      expect(codexCapability.levels, isNot(contains(ThinkingLevel.off)));
+      expect(codexCapability.resolveReasoningRequest('minimal')?.effort, 'low');
+      expect(codexCapability.resolveReasoningRequest('max')?.effort, 'max');
+      expect(
+        responsesReasoningEffort(
+          codexCapability.resolveReasoningRequest(null),
+          null,
+        ),
+        isNull,
+      );
+      expect(apiCapability.levels, [
+        ThinkingLevel.low,
+        ThinkingLevel.medium,
+        ThinkingLevel.high,
+        ThinkingLevel.xhigh,
+        ThinkingLevel.max,
+      ]);
+    }
+  });
+
   test('omits missing reasoning on models whose off mapping is null', () {
     final capability = AgentChatModelCapability.resolve(
       ProviderPreset.openaiResponses.createConfig(id: 'openai'),

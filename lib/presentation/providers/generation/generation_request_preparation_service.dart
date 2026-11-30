@@ -17,6 +17,8 @@ class GenerationPromptPreparation {
     required this.applyFixedNegativeTags,
     required this.resolvePresets,
     required this.fixedTagUsageSnapshot,
+    this.filterPrompt,
+    this.filterCarriedCharacters,
   });
 
   final bool randomModeEnabled;
@@ -27,6 +29,10 @@ class GenerationPromptPreparation {
   final String Function(String prompt) applyFixedNegativeTags;
   final PromptPresetResolution Function(ImageParams params) resolvePresets;
   final FixedTagUsageSnapshot fixedTagUsageSnapshot;
+  final String Function(String text, bool negative, bool editorSnapshot)?
+  filterPrompt;
+  final List<CharacterPrompt> Function(List<CharacterPrompt>)?
+  filterCarriedCharacters;
 
   bool get randomModeActive => randomModeEnabled && !queueExecuting;
 }
@@ -119,14 +125,28 @@ class GenerationRequestPreparationService {
 
   Future<GenerationPreparationResult> prepareInitial(ImageParams params) async {
     final promptPreparation = dependencies.prompt;
-    var effective = effectivePromptParams(params);
+    final filter = promptPreparation.filterPrompt;
+    var effective = effectivePromptParams(
+      filter == null
+          ? params
+          : params.copyWith(
+              prompt: filter(
+                params.prompt,
+                false,
+                !promptPreparation.randomModeActive,
+              ),
+              negativePrompt: filter(params.negativePrompt, true, true),
+            ),
+    );
     if (promptPreparation.randomModeActive) {
       final prompt = await promptPreparation.generateAndApplyRandomPrompt(
         params.model,
       );
       if (prompt.isNotEmpty) {
         effective = effective.copyWith(
-          prompt: PromptEditDocument.effectiveText(prompt),
+          prompt: PromptEditDocument.effectiveText(
+            filter?.call(prompt, false, false) ?? prompt,
+          ),
         );
       }
     }
@@ -162,6 +182,8 @@ class GenerationRequestPreparationService {
         characters: characters.characters,
         useCoords: characters.useCoords,
       );
+    } else if (promptPreparation.filterCarriedCharacters case final filter?) {
+      effective = effective.copyWith(characters: filter(effective.characters));
     }
     effective = await dependencies.vibes.prepare(
       effectivePromptParams(effective),
@@ -183,11 +205,13 @@ class GenerationRequestPreparationService {
       currentParams.model,
     );
     if (prompt.isEmpty) return effectivePromptParams(currentParams);
+    final filtered =
+        promptPreparation.filterPrompt?.call(prompt, false, false) ?? prompt;
 
     final resolvedPrompt = CharacterPromptBlockParser.parse(
       PromptEditDocument.effectiveText(
         promptPreparation.resolveAliases(
-          PromptEditDocument.effectiveText(prompt),
+          PromptEditDocument.effectiveText(filtered),
         ),
       ),
     ).positivePrompt;

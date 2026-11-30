@@ -14,11 +14,15 @@ class PromptGroupRestoreRequest {
     required this.snapshot,
     required this.restorePositive,
     required this.restoreNegative,
+    this.expectedPositive,
+    this.expectedNegative,
   });
 
   final PromptGroupSnapshot snapshot;
   final bool restorePositive;
   final bool restoreNegative;
+  final String? expectedPositive;
+  final String? expectedNegative;
 
   /// Whether an imported prompt carries the same tags as stored partitions.
   ///

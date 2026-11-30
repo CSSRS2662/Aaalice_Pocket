@@ -14,11 +14,9 @@ import 'opus_stamina_sheet.dart';
 /// V5 体力在界面上的归一化读数。
 class OpusStaminaLevel {
   OpusStaminaLevel.from(OpusUsageInfo usage)
-    : percent = usage.isNegative ? 0 : math.max(0, usage.percent),
-      purchased = math.max(0, usage.purchasedPercent),
-      exhausted =
-          (usage.isNegative || usage.percent <= 0) &&
-          usage.purchasedPercent <= 0;
+    : percent = math.max(0, usage.regularPercent),
+      purchased = usage.extraPercent,
+      exhausted = usage.isExhausted;
 
   /// Free generation is gone: the allowance is spent and no extra usage
   /// is left.

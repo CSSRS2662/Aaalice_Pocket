@@ -9,6 +9,69 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get promptExclusion_title => 'タグの排他設定';
+
+  @override
+  String get promptExclusion_conflicts => '現在の競合';
+
+  @override
+  String get promptExclusion_noConflicts => '現在の競合はありません';
+
+  @override
+  String get promptExclusion_name => '排他グループ名';
+
+  @override
+  String get promptExclusion_tags => 'タグをカンマまたは改行で区切る';
+
+  @override
+  String get promptExclusion_zone => '区分';
+
+  @override
+  String get promptExclusion_zoneName => '区分名';
+
+  @override
+  String get promptExclusion_addZone => '区分を追加';
+
+  @override
+  String get promptExclusion_dissolveZone => '区分を削除してタグを個別に保持';
+
+  @override
+  String get promptExclusion_moveTags => 'タグを移動';
+
+  @override
+  String get promptExclusion_moveTo => '移動先の区分';
+
+  @override
+  String get promptExclusion_standalone => '個別のタグ';
+
+  @override
+  String get promptExclusion_standaloneTags => '個別のタグをカンマまたは改行で区切る';
+
+  @override
+  String get promptExclusion_changed => '排他グループが変更されました。開き直して編集してください。';
+
+  @override
+  String get promptExclusion_duplicate => '同じタグを排他グループに複数回登録することはできません。';
+
+  @override
+  String get promptExclusion_showConflicts => '競合を表示';
+
+  @override
+  String get promptExclusion_prioritize => '優先する';
+
+  @override
+  String get promptExclusion_blocks => '除外するタグ';
+
+  @override
+  String get promptExclusion_blockedBy => '除外元のタグ';
+
+  @override
+  String get promptExclusion_blocked => '除外されたタグ';
+
+  @override
+  String get promptExclusion_noGroups => '排他グループはまだありません';
+
+  @override
   String get sidebarSort_title => '並び順';
 
   @override
@@ -1304,6 +1367,15 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get agentChat_toolEditPromptSections => 'プロンプトのセクションを編集';
+
+  @override
+  String get agentChat_toolListExclusions => 'タグの排他グループを表示';
+
+  @override
+  String get agentChat_toolCreateExclusion => 'タグの排他グループを作成';
+
+  @override
+  String get agentChat_toolEditExclusion => 'タグの排他グループを編集';
 
   @override
   String get agentChat_toolCharacterLibrary => 'キャラクターライブラリ';
@@ -6620,6 +6692,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get fixedTags_enabled => '有効';
 
   @override
+  String get fixedTags_recentlyEnabled => '最近有効にしたタグ';
+
+  @override
   String get fixedTags_enabledOnly => '有効のみ';
 
   @override
@@ -8916,7 +8991,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get preciseRef_fidelity => '忠実度';
 
   @override
-  String get preciseRef_v4Only => 'この機能は V4.5 モデルのみ対応しています';
+  String get preciseRef_supportedModels =>
+      '精密参照を使うには、V4.5、V5 Curated、または V5 Full の高エフォートを選択してください。';
 
   @override
   String get preciseRef_typeCharacter => 'キャラ参照';
@@ -8926,6 +9002,23 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get preciseRef_typeCharacterAndStyle => 'キャラ＆絵柄参照';
+
+  @override
+  String get preciseRef_typeOutfit => '衣装';
+
+  @override
+  String get preciseRef_preferSameOutfit => '同じ衣装を優先';
+
+  @override
+  String get preciseRef_outfitUnsupported => 'このモデルでは生成時に衣装参照がスキップされます。';
+
+  @override
+  String get preciseRef_inpaintUnsupported => 'このモデルでは部分修正時に精密参照が送信されません。';
+
+  @override
+  String preciseRef_limitExceeded(int max) {
+    return '精密参照は最大 $max 件までです。超過分を削除するか無効にしてください。';
+  }
 
   @override
   String get preciseRef_costHint => '精密参照を使用すると追加の Anlas を消費します';
@@ -15618,6 +15711,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stamina_refillRate => '回復速度';
 
   @override
+  String stamina_refillDayPercent(String percent) {
+    return '1 日約 $percent%';
+  }
+
+  @override
   String stamina_refillRateValue(String percent, String count) {
     return '1 日約 $percent%\n約 $count 枚';
   }
@@ -15643,8 +15741,13 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String stamina_aboutHours(Object hours) {
-    return '約$hours時間';
+  String stamina_aboutMinutes(int minutes) {
+    return '約$minutes分';
+  }
+
+  @override
+  String stamina_aboutHoursMinutes(int hours, int minutes) {
+    return '約$hours時間$minutes分';
   }
 
   @override
@@ -15653,7 +15756,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get stamina_rateNote =>
-      '枚数は現在の Effort、サイズ、ステップ数、強度での 1 枚の Anlas 価格から換算します。使用量は価格に応じて減り、既定の Standard・832×1216・23 ステップでは 1% あたり約 17 枚です。回復速度と全回復までの時間はサーバーの現在の速度を使います。';
+      '枚数は現在の設定でバッチの最初の画像にかかる Anlas の価格から換算します。回復時間は最近の実測値を優先し、観測が足りない場合はサーバーの速度を使います。追加使用枠は全回復までの時間に影響しません。';
 
   @override
   String get stamina_rulesTitle => 'ルール';

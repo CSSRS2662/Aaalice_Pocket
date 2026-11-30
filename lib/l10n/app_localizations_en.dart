@@ -9,6 +9,73 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get promptExclusion_title => 'Tag exclusions';
+
+  @override
+  String get promptExclusion_conflicts => 'Current conflicts';
+
+  @override
+  String get promptExclusion_noConflicts => 'No active conflicts';
+
+  @override
+  String get promptExclusion_name => 'Group name';
+
+  @override
+  String get promptExclusion_tags => 'Tags, separated by commas or new lines';
+
+  @override
+  String get promptExclusion_zone => 'Partition';
+
+  @override
+  String get promptExclusion_zoneName => 'Partition name';
+
+  @override
+  String get promptExclusion_addZone => 'Add partition';
+
+  @override
+  String get promptExclusion_dissolveZone =>
+      'Remove partition and keep tags separate';
+
+  @override
+  String get promptExclusion_moveTags => 'Move tags';
+
+  @override
+  String get promptExclusion_moveTo => 'Destination partition';
+
+  @override
+  String get promptExclusion_standalone => 'Separate tags';
+
+  @override
+  String get promptExclusion_standaloneTags =>
+      'Separate tags, comma- or line-separated';
+
+  @override
+  String get promptExclusion_changed =>
+      'This group changed. Reopen it before saving.';
+
+  @override
+  String get promptExclusion_duplicate =>
+      'A tag can only appear once across all exclusion groups.';
+
+  @override
+  String get promptExclusion_showConflicts => 'Show conflicts';
+
+  @override
+  String get promptExclusion_prioritize => 'Give priority';
+
+  @override
+  String get promptExclusion_blocks => 'Blocks';
+
+  @override
+  String get promptExclusion_blockedBy => 'Blocked by';
+
+  @override
+  String get promptExclusion_blocked => 'Excluded tags';
+
+  @override
+  String get promptExclusion_noGroups => 'No exclusion groups yet';
+
+  @override
   String get sidebarSort_title => 'Sort by';
 
   @override
@@ -1338,6 +1405,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get agentChat_toolEditPromptSections => 'Edit prompt sections';
+
+  @override
+  String get agentChat_toolListExclusions => 'List tag exclusion groups';
+
+  @override
+  String get agentChat_toolCreateExclusion => 'Create tag exclusion group';
+
+  @override
+  String get agentChat_toolEditExclusion => 'Edit tag exclusion group';
 
   @override
   String get agentChat_toolCharacterLibrary => 'Character library';
@@ -6796,6 +6872,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fixedTags_enabled => 'Enabled';
 
   @override
+  String get fixedTags_recentlyEnabled => 'Recently enabled';
+
+  @override
   String get fixedTags_enabledOnly => 'Enabled only';
 
   @override
@@ -9146,8 +9225,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get preciseRef_fidelity => 'Fidelity';
 
   @override
-  String get preciseRef_v4Only =>
-      'This feature is only available on V4.5 models';
+  String get preciseRef_supportedModels =>
+      'For Precise Reference, choose V4.5, V5 Curated, or V5 Full with High Effort.';
 
   @override
   String get preciseRef_typeCharacter => 'Character';
@@ -9157,6 +9236,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get preciseRef_typeCharacterAndStyle => 'Character + Style';
+
+  @override
+  String get preciseRef_typeOutfit => 'Outfit';
+
+  @override
+  String get preciseRef_preferSameOutfit => 'Prefer the same outfit';
+
+  @override
+  String get preciseRef_outfitUnsupported =>
+      'This model skips outfit references during generation.';
+
+  @override
+  String get preciseRef_inpaintUnsupported =>
+      'This model skips Precise Reference during inpainting.';
+
+  @override
+  String preciseRef_limitExceeded(int max) {
+    return 'Use at most $max precise references. Remove or disable the extras.';
+  }
 
   @override
   String get preciseRef_costHint =>
@@ -16079,6 +16177,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stamina_refillRate => 'Refill rate';
 
   @override
+  String stamina_refillDayPercent(String percent) {
+    return 'About $percent% a day';
+  }
+
+  @override
   String stamina_refillRateValue(String percent, String count) {
     return 'About $percent% a day\n~$count images';
   }
@@ -16104,8 +16207,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String stamina_aboutHours(Object hours) {
-    return 'About ${hours}h';
+  String stamina_aboutMinutes(int minutes) {
+    return 'About $minutes min';
+  }
+
+  @override
+  String stamina_aboutHoursMinutes(int hours, int minutes) {
+    return 'About ${hours}h $minutes min';
   }
 
   @override
@@ -16114,7 +16222,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stamina_rateNote =>
-      'Images are counted from the Anlas price of one image at the current effort, size, steps and strength: the allowance is charged by price, about 17 images per 1% at the default Standard, 832×1216, 23 steps. Refill rate and time to full use the server\'s current rate.';
+      'The image count uses the Anlas price of the first image in each batch at the current settings. Refill estimates use recent account readings when available and the server rate while observations are still limited. Extra usage does not affect recharge time.';
 
   @override
   String get stamina_rulesTitle => 'Rules';

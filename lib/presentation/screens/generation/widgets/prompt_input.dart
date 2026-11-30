@@ -146,13 +146,13 @@ class _PromptInputWidgetState extends ConsumerState<PromptInputWidget> {
         request.restorePositive &&
         PromptGroupRestoreRequest.samePromptTags(
           params.prompt,
-          request.snapshot.positivePrompt,
+          request.expectedPositive ?? request.snapshot.positivePrompt,
         );
     final restoreNegative =
         request.restoreNegative &&
         PromptGroupRestoreRequest.samePromptTags(
           params.negativePrompt,
-          request.snapshot.negativePrompt,
+          request.expectedNegative ?? request.snapshot.negativePrompt,
         );
     if (!restorePositive && !restoreNegative) return none;
     _controller.restoreGroupSnapshot(

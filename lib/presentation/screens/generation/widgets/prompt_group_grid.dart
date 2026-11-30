@@ -3,6 +3,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../../../../core/utils/localization_extension.dart';
 import '../../../themes/core/layered_surface_style.dart';
+import '../../../../core/utils/prompt_exclusion.dart';
 import '../../../themes/theme_extension.dart';
 import '../../../widgets/common/reorderable_tile_grid.dart';
 import 'prompt_group_controller.dart';
@@ -25,9 +26,11 @@ class PromptGroupGrid extends StatefulWidget {
     required this.onReordered,
     this.minTileWidth = defaultMinTileWidth,
     this.fixedTagInfoOf,
+    this.exclusionRules = const [],
   });
 
   final PromptGroupCollection groups;
+  final List<PromptExclusionGroup> exclusionRules;
 
   /// What fixed-tag tiles say about their tags.
   final PromptGroupFixedTagInfo? Function(PromptGroupSection section)?
@@ -102,6 +105,7 @@ class _PromptGroupGridState extends State<PromptGroupGrid> {
   Widget build(BuildContext context) {
     final metrics = PromptGroupTileMetrics.of(context);
     final groups = widget.groups;
+    final exclusions = groups.exclusionResult(widget.exclusionRules);
     return ReorderableTileGrid(
       ids: [for (final section in groups.sections) section.id],
       tileHeight: metrics.height,
@@ -123,6 +127,7 @@ class _PromptGroupGridState extends State<PromptGroupGrid> {
         if (section == null) return const SizedBox.shrink();
         return PromptGroupTile(
           section: section,
+          exclusions: exclusions,
           index: groups.indexOf(id),
           metrics: metrics,
           deleteArmed: controls.deleteArmed,

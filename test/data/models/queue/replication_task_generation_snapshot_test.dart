@@ -99,6 +99,35 @@ void main() {
     );
   });
 
+  test(
+    'queued references retain outfit type and a false outfit preference',
+    () {
+      final references = [
+        PreciseReference(image: Uint8List(1), type: PreciseRefType.costume),
+        PreciseReference(
+          image: Uint8List(2),
+          type: PreciseRefType.characterAndStyle,
+          preferSameOutfit: false,
+        ),
+      ];
+      final task = ReplicationTask.create(
+        prompt: 'reference',
+        generationSnapshot: ReplicationTaskGenerationSnapshot.encode(
+          ImageParams(prompt: 'reference', preciseReferences: references),
+        ),
+      );
+      final restored = ReplicationTask.fromJson(
+        jsonDecode(jsonEncode(task.toJson())) as Map<String, dynamic>,
+      );
+      expect(
+        ReplicationTaskGenerationSnapshot.decode(
+          restored.generationSnapshot!,
+        ).preciseReferences,
+        references,
+      );
+    },
+  );
+
   test('normalizes malformed transient values to FormatException', () {
     final snapshot = ReplicationTaskGenerationSnapshot.encode(
       const ImageParams(prompt: 'invalid'),

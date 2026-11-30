@@ -101,6 +101,132 @@ abstract class AppLocalizations {
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
   ];
 
+  /// No description provided for @promptExclusion_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Tag exclusions'**
+  String get promptExclusion_title;
+
+  /// No description provided for @promptExclusion_conflicts.
+  ///
+  /// In en, this message translates to:
+  /// **'Current conflicts'**
+  String get promptExclusion_conflicts;
+
+  /// No description provided for @promptExclusion_noConflicts.
+  ///
+  /// In en, this message translates to:
+  /// **'No active conflicts'**
+  String get promptExclusion_noConflicts;
+
+  /// No description provided for @promptExclusion_name.
+  ///
+  /// In en, this message translates to:
+  /// **'Group name'**
+  String get promptExclusion_name;
+
+  /// No description provided for @promptExclusion_tags.
+  ///
+  /// In en, this message translates to:
+  /// **'Tags, separated by commas or new lines'**
+  String get promptExclusion_tags;
+
+  /// No description provided for @promptExclusion_zone.
+  ///
+  /// In en, this message translates to:
+  /// **'Partition'**
+  String get promptExclusion_zone;
+
+  /// No description provided for @promptExclusion_zoneName.
+  ///
+  /// In en, this message translates to:
+  /// **'Partition name'**
+  String get promptExclusion_zoneName;
+
+  /// No description provided for @promptExclusion_addZone.
+  ///
+  /// In en, this message translates to:
+  /// **'Add partition'**
+  String get promptExclusion_addZone;
+
+  /// No description provided for @promptExclusion_dissolveZone.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove partition and keep tags separate'**
+  String get promptExclusion_dissolveZone;
+
+  /// No description provided for @promptExclusion_moveTags.
+  ///
+  /// In en, this message translates to:
+  /// **'Move tags'**
+  String get promptExclusion_moveTags;
+
+  /// No description provided for @promptExclusion_moveTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination partition'**
+  String get promptExclusion_moveTo;
+
+  /// No description provided for @promptExclusion_standalone.
+  ///
+  /// In en, this message translates to:
+  /// **'Separate tags'**
+  String get promptExclusion_standalone;
+
+  /// No description provided for @promptExclusion_standaloneTags.
+  ///
+  /// In en, this message translates to:
+  /// **'Separate tags, comma- or line-separated'**
+  String get promptExclusion_standaloneTags;
+
+  /// No description provided for @promptExclusion_changed.
+  ///
+  /// In en, this message translates to:
+  /// **'This group changed. Reopen it before saving.'**
+  String get promptExclusion_changed;
+
+  /// No description provided for @promptExclusion_duplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'A tag can only appear once across all exclusion groups.'**
+  String get promptExclusion_duplicate;
+
+  /// No description provided for @promptExclusion_showConflicts.
+  ///
+  /// In en, this message translates to:
+  /// **'Show conflicts'**
+  String get promptExclusion_showConflicts;
+
+  /// No description provided for @promptExclusion_prioritize.
+  ///
+  /// In en, this message translates to:
+  /// **'Give priority'**
+  String get promptExclusion_prioritize;
+
+  /// No description provided for @promptExclusion_blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocks'**
+  String get promptExclusion_blocks;
+
+  /// No description provided for @promptExclusion_blockedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked by'**
+  String get promptExclusion_blockedBy;
+
+  /// No description provided for @promptExclusion_blocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Excluded tags'**
+  String get promptExclusion_blocked;
+
+  /// No description provided for @promptExclusion_noGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'No exclusion groups yet'**
+  String get promptExclusion_noGroups;
+
   /// No description provided for @sidebarSort_title.
   ///
   /// In en, this message translates to:
@@ -2524,6 +2650,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit prompt sections'**
   String get agentChat_toolEditPromptSections;
+
+  /// No description provided for @agentChat_toolListExclusions.
+  ///
+  /// In en, this message translates to:
+  /// **'List tag exclusion groups'**
+  String get agentChat_toolListExclusions;
+
+  /// No description provided for @agentChat_toolCreateExclusion.
+  ///
+  /// In en, this message translates to:
+  /// **'Create tag exclusion group'**
+  String get agentChat_toolCreateExclusion;
+
+  /// No description provided for @agentChat_toolEditExclusion.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit tag exclusion group'**
+  String get agentChat_toolEditExclusion;
 
   /// No description provided for @agentChat_toolCharacterLibrary.
   ///
@@ -12030,6 +12174,12 @@ abstract class AppLocalizations {
   /// **'Enabled'**
   String get fixedTags_enabled;
 
+  /// No description provided for @fixedTags_recentlyEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently enabled'**
+  String get fixedTags_recentlyEnabled;
+
   /// No description provided for @fixedTags_enabledOnly.
   ///
   /// In en, this message translates to:
@@ -16185,11 +16335,11 @@ abstract class AppLocalizations {
   /// **'Fidelity'**
   String get preciseRef_fidelity;
 
-  /// No description provided for @preciseRef_v4Only.
+  /// No description provided for @preciseRef_supportedModels.
   ///
   /// In en, this message translates to:
-  /// **'This feature is only available on V4.5 models'**
-  String get preciseRef_v4Only;
+  /// **'For Precise Reference, choose V4.5, V5 Curated, or V5 Full with High Effort.'**
+  String get preciseRef_supportedModels;
 
   /// No description provided for @preciseRef_typeCharacter.
   ///
@@ -16208,6 +16358,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Character + Style'**
   String get preciseRef_typeCharacterAndStyle;
+
+  /// No description provided for @preciseRef_typeOutfit.
+  ///
+  /// In en, this message translates to:
+  /// **'Outfit'**
+  String get preciseRef_typeOutfit;
+
+  /// No description provided for @preciseRef_preferSameOutfit.
+  ///
+  /// In en, this message translates to:
+  /// **'Prefer the same outfit'**
+  String get preciseRef_preferSameOutfit;
+
+  /// No description provided for @preciseRef_outfitUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This model skips outfit references during generation.'**
+  String get preciseRef_outfitUnsupported;
+
+  /// No description provided for @preciseRef_inpaintUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This model skips Precise Reference during inpainting.'**
+  String get preciseRef_inpaintUnsupported;
+
+  /// No description provided for @preciseRef_limitExceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most {max} precise references. Remove or disable the extras.'**
+  String preciseRef_limitExceeded(int max);
 
   /// No description provided for @preciseRef_costHint.
   ///
@@ -27907,6 +28087,12 @@ abstract class AppLocalizations {
   /// **'Refill rate'**
   String get stamina_refillRate;
 
+  /// No description provided for @stamina_refillDayPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'About {percent}% a day'**
+  String stamina_refillDayPercent(String percent);
+
   /// No description provided for @stamina_refillRateValue.
   ///
   /// In en, this message translates to:
@@ -27949,11 +28135,17 @@ abstract class AppLocalizations {
   /// **'About {days}d {hours}h'**
   String stamina_aboutDaysHours(Object days, Object hours);
 
-  /// No description provided for @stamina_aboutHours.
+  /// No description provided for @stamina_aboutMinutes.
   ///
   /// In en, this message translates to:
-  /// **'About {hours}h'**
-  String stamina_aboutHours(Object hours);
+  /// **'About {minutes} min'**
+  String stamina_aboutMinutes(int minutes);
+
+  /// No description provided for @stamina_aboutHoursMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'About {hours}h {minutes} min'**
+  String stamina_aboutHoursMinutes(int hours, int minutes);
 
   /// No description provided for @stamina_exhaustedNote.
   ///
@@ -27964,7 +28156,7 @@ abstract class AppLocalizations {
   /// No description provided for @stamina_rateNote.
   ///
   /// In en, this message translates to:
-  /// **'Images are counted from the Anlas price of one image at the current effort, size, steps and strength: the allowance is charged by price, about 17 images per 1% at the default Standard, 832×1216, 23 steps. Refill rate and time to full use the server\'s current rate.'**
+  /// **'The image count uses the Anlas price of the first image in each batch at the current settings. Refill estimates use recent account readings when available and the server rate while observations are still limited. Extra usage does not affect recharge time.'**
   String get stamina_rateNote;
 
   /// No description provided for @stamina_rulesTitle.

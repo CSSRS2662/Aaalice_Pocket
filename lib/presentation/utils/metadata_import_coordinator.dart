@@ -103,6 +103,14 @@ class MetadataImportCoordinator {
         snapshot: promptGroupSnapshot,
         restorePositive: options.importPrompt,
         restoreNegative: options.importNegativePrompt,
+        expectedPositive:
+            promptGroupSnapshot.sentPositivePrompt == metadata.prompt
+            ? read(generationParamsNotifierProvider).prompt
+            : null,
+        expectedNegative:
+            promptGroupSnapshot.sentNegativePrompt == metadata.negativePrompt
+            ? read(generationParamsNotifierProvider).negativePrompt
+            : null,
       );
     }
 
@@ -346,6 +354,7 @@ class MetadataImportCoordinator {
           notifier.addPreciseReference(
             reference.image,
             type: reference.type,
+            preferSameOutfit: reference.preferSameOutfit,
             strength: reference.strength,
             fidelity: reference.fidelity,
           );

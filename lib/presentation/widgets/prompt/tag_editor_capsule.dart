@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'prompt_exclusion_scope.dart';
 
 import '../../../core/utils/localization_extension.dart';
 import '../autocomplete/autocomplete_wrapper.dart';
@@ -194,7 +195,13 @@ class _TagEditorCapsuleState extends State<TagEditorCapsule> {
           ).surface(scheme.surfaceContainerHigh)
         : scheme.surfaceContainerHigh;
     final style = theme.textTheme.bodyMedium?.copyWith(
-      color: span.disabled ? scheme.onSurfaceVariant : scheme.onSurface,
+      color: span.disabled
+          ? scheme.onSurfaceVariant
+          : promptExclusionColor(
+                  scheme,
+                  PromptExclusionScope.of(context)?.resolve(span.start)?.$2,
+                ) ??
+                scheme.onSurface,
       decoration: span.disabled ? TextDecoration.lineThrough : null,
     );
     final content = Column(

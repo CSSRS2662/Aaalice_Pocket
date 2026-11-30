@@ -5,9 +5,11 @@ import 'package:flutter/semantics.dart';
 
 import '../../../../core/utils/localization_extension.dart';
 import '../../../../core/utils/prompt_edit_document.dart';
+import '../../../../core/utils/prompt_exclusion.dart';
 import '../../../themes/core/layered_surface_style.dart';
 import '../../../themes/theme_extension.dart';
 import '../../../widgets/common/reorderable_tile_grid.dart';
+import '../../../widgets/prompt/prompt_exclusion_scope.dart';
 import 'prompt_group_controller.dart';
 import 'prompt_group_fixed_tags.dart';
 import 'prompt_group_summary.dart';
@@ -56,9 +58,11 @@ class PromptGroupTile extends StatelessWidget {
     required this.onDisarmDelete,
     required this.onShowActions,
     this.fixedTag,
+    this.exclusions,
   });
 
   final PromptGroupSection section;
+  final PromptExclusionResult? exclusions;
 
   /// For a section showing a fixed tag: what to say about the tag.
   final PromptGroupFixedTagInfo? fixedTag;
@@ -86,6 +90,12 @@ class PromptGroupTile extends StatelessWidget {
         : fixedTag.name == null
         ? l10n.characterLibrary_fixedTagMissing
         : l10n.characterLibrary_fixedTagLabel(fixedTag.name!);
+    final border = enabled
+        ? promptExclusionBorder(
+            colors,
+            exclusions?.rolesIn(section.id) ?? const {},
+          )
+        : null;
 
     return Material(
       color: fixedTag == null
@@ -94,8 +104,11 @@ class PromptGroupTile extends StatelessWidget {
               colors.primaryContainer.withValues(alpha: 0.42),
               sectionSurfaceColor(colors),
             ),
-      borderRadius: BorderRadius.circular(
-        Theme.of(context).appTheme.cardRadius,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(
+          Theme.of(context).appTheme.cardRadius,
+        ),
+        side: border == null ? BorderSide.none : BorderSide(color: border),
       ),
       clipBehavior: Clip.antiAlias,
       child: Semantics(
@@ -137,12 +150,28 @@ class PromptGroupTile extends StatelessWidget {
                                 color: colors.onSurface,
                               ),
                               emptyLabel: l10n.prompt_groupEmptyHint,
+                              roleAt: border == null
+                                  ? null
+                                  : (offset) =>
+                                        exclusions?.roleAt(section.id, offset),
                             )
                           : PromptGroupFixedTagTileBody(
                               info: fixedTag,
                               content: plainText,
                               keepInMain: section.keepInMain,
                               textStyle: metrics.textStyle,
+                              conflictPreview: border == null
+                                  ? null
+                                  : PromptGroupSummary(
+                                      text: section.controller.text,
+                                      style: metrics.textStyle,
+                                      emptyLabel: l10n.prompt_groupEmptyHint,
+                                      lineLimit: 1,
+                                      roleAt: (offset) => exclusions?.roleAt(
+                                        section.id,
+                                        offset,
+                                      ),
+                                    ),
                             ),
                     ),
                   ),

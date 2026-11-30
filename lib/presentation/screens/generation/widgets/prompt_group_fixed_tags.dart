@@ -43,12 +43,14 @@ class PromptGroupFixedTagTileBody extends StatelessWidget {
     required this.content,
     required this.keepInMain,
     required this.textStyle,
+    this.conflictPreview,
   });
 
   final PromptGroupFixedTagInfo info;
   final String content;
   final bool keepInMain;
   final TextStyle textStyle;
+  final Widget? conflictPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -88,12 +90,13 @@ class PromptGroupFixedTagTileBody extends StatelessWidget {
             ],
           ],
         ),
-        Text(
-          content.trim().isEmpty ? '—' : content,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: textStyle.copyWith(color: colors.onSurface),
-        ),
+        conflictPreview ??
+            Text(
+              content.trim().isEmpty ? '—' : content,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textStyle.copyWith(color: colors.onSurface),
+            ),
       ],
     );
   }

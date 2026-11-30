@@ -219,7 +219,17 @@ class _TagModePromptFieldState extends ConsumerState<TagModePromptField> {
                   onMoveSelection: widget.onMoveSelection,
                 ),
               ),
-            Positioned.fill(child: _viewportActions(context)),
+            Positioned.fill(
+              child: ListenableBuilder(
+                listenable: _session,
+                builder: (context, _) =>
+                    _session.tagMode &&
+                        _session.touchSelection &&
+                        _session.selected.isNotEmpty
+                    ? const SizedBox.shrink()
+                    : _viewportActions(context),
+              ),
+            ),
             if (widget.assistant != null) widget.assistant!,
           ],
         ),

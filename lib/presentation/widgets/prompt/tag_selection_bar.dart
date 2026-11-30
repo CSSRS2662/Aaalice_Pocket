@@ -11,6 +11,7 @@ class TagSelectionBar extends StatelessWidget {
     required this.onCopy,
     required this.onSelectAll,
     this.onMove,
+    this.onDelete,
   });
 
   final int count;
@@ -18,6 +19,7 @@ class TagSelectionBar extends StatelessWidget {
   final VoidCallback onCopy;
   final VoidCallback onSelectAll;
   final VoidCallback? onMove;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +55,13 @@ class TagSelectionBar extends StatelessWidget {
                 onPressed: onMove,
                 icon: const Icon(Icons.drive_file_move_outline, size: 18),
                 label: Text(l10n.common_move),
+              ),
+            if (onDelete != null)
+              IconButton(
+                key: const ValueKey('tag-selection-delete'),
+                tooltip: l10n.tagMode_deleteTags,
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline, size: 18),
               ),
           ],
         ),

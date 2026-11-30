@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../core/constants/storage_keys.dart';
 import '../../core/storage/local_storage_service.dart';
 import '../../core/utils/app_logger.dart';
 import '../../data/models/fixed_tag/fixed_tag_entry.dart';
@@ -19,6 +22,7 @@ part 'fixed_tags_provider.g.dart';
 class FixedTagsState {
   final List<FixedTagEntry> entries;
   final List<FixedTagLink> links;
+  final Map<String, int> recentlyDisabledMisses;
   final bool negativePanelExpanded;
   final int undoDepth;
   final int redoDepth;
@@ -28,6 +32,7 @@ class FixedTagsState {
   const FixedTagsState({
     this.entries = const [],
     this.links = const [],
+    this.recentlyDisabledMisses = const {},
     this.negativePanelExpanded = true,
     this.undoDepth = 0,
     this.redoDepth = 0,
@@ -38,6 +43,7 @@ class FixedTagsState {
   FixedTagsState copyWith({
     List<FixedTagEntry>? entries,
     List<FixedTagLink>? links,
+    Map<String, int>? recentlyDisabledMisses,
     bool? negativePanelExpanded,
     int? undoDepth,
     int? redoDepth,
@@ -47,6 +53,8 @@ class FixedTagsState {
     return FixedTagsState(
       entries: entries ?? this.entries,
       links: links ?? this.links,
+      recentlyDisabledMisses:
+          recentlyDisabledMisses ?? this.recentlyDisabledMisses,
       negativePanelExpanded:
           negativePanelExpanded ?? this.negativePanelExpanded,
       undoDepth: undoDepth ?? this.undoDepth,
@@ -59,6 +67,13 @@ class FixedTagsState {
   bool get canUndo => undoDepth > 0;
 
   bool get canRedo => redoDepth > 0;
+
+  Iterable<FixedTagEntry> recentlyEnabledEntries(FixedTagPromptType? type) =>
+      entries.where(
+        (entry) =>
+            (type == null || entry.promptType == type) &&
+            (entry.enabled || recentlyDisabledMisses.containsKey(entry.id)),
+      );
 
   /// 获取正向固定词条目
   List<FixedTagEntry> get positiveEntries => entries
@@ -420,6 +435,8 @@ bool _sameCategoryAssignments(
 /// 自动持久化到 LocalStorage
 @Riverpod(keepAlive: true)
 class FixedTagsNotifier extends _$FixedTagsNotifier {
+  static const _recentMissLimit = 3;
+
   /// 存储服务
   late LocalStorageService _storage;
   final List<FixedTagsState> _undoStack = [];
@@ -432,7 +449,66 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
     _redoStack.clear();
 
     // 直接返回加载的固定词列表
-    return _withHistoryCounts(_loadState());
+    final loaded = _loadState();
+    final stored = _loadRecentMisses();
+    return _withHistoryCounts(
+      loaded.copyWith(
+        recentlyDisabledMisses: Map.unmodifiable({
+          for (final entry in loaded.entries)
+            if (!entry.enabled && stored.containsKey(entry.id))
+              entry.id: stored[entry.id]!,
+        }),
+      ),
+    );
+  }
+
+  Map<String, int> _loadRecentMisses() {
+    final raw = _storage.getSetting<String>(
+      StorageKeys.recentlyDisabledFixedTags,
+    );
+    if (raw == null) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return const {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.value case final int count
+              when count >= 0 && count < _recentMissLimit)
+            entry.key: count,
+      };
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  void _persistRecentMisses(Map<String, int> misses) {
+    unawaited(
+      _storage
+          .setSetting(StorageKeys.recentlyDisabledFixedTags, jsonEncode(misses))
+          .catchError(
+            (Object error) => AppLogger.w(
+              'Failed to save recently enabled fixed tags: $error',
+              'FixedTagsProvider',
+            ),
+          ),
+    );
+  }
+
+  /// One successful request counts once, including a request with no fixed tags.
+  void recordCompletedGeneration(Set<String> usedIds) {
+    final previous = state.recentlyDisabledMisses;
+    if (previous.isEmpty) return;
+    final misses = {
+      for (final entry in previous.entries)
+        if (usedIds.contains(entry.key))
+          entry.key: 0
+        else if (entry.value + 1 < _recentMissLimit)
+          entry.key: entry.value + 1,
+    };
+    if (mapEquals(previous, misses)) return;
+    final next = Map<String, int>.unmodifiable(misses);
+    state = state.copyWith(recentlyDisabledMisses: next);
+    _persistRecentMisses(next);
   }
 
   /// 从存储加载固定词状态
@@ -552,7 +628,11 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
   }
 
   FixedTagsState _historySnapshot(FixedTagsState value) {
-    return value.copyWith(undoDepth: 0, redoDepth: 0);
+    return value.copyWith(
+      undoDepth: 0,
+      redoDepth: 0,
+      recentlyDisabledMisses: const {},
+    );
   }
 
   FixedTagsState _withHistoryCounts(FixedTagsState value) {
@@ -565,7 +645,27 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
   void _commitState(FixedTagsState nextState) {
     _undoStack.add(_historySnapshot(state));
     _redoStack.clear();
-    state = _withHistoryCounts(nextState);
+    _applyState(nextState);
+  }
+
+  void _applyState(FixedTagsState nextState) {
+    final previousMisses = state.recentlyDisabledMisses;
+    final enabled = {
+      for (final entry in state.entries)
+        if (entry.enabled) entry.id,
+    };
+    final misses = Map<String, int>.unmodifiable({
+      for (final entry in nextState.entries)
+        if (!entry.enabled)
+          if (enabled.contains(entry.id))
+            entry.id: 0
+          else if (previousMisses.containsKey(entry.id))
+            entry.id: previousMisses[entry.id]!,
+    });
+    state = _withHistoryCounts(
+      nextState.copyWith(recentlyDisabledMisses: misses),
+    );
+    if (!mapEquals(previousMisses, misses)) _persistRecentMisses(misses);
   }
 
   Future<void> _saveAllState() async {
@@ -577,7 +677,7 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
   Future<void> undo() async {
     if (_undoStack.isEmpty) return;
     _redoStack.add(_historySnapshot(state));
-    state = _withHistoryCounts(_undoStack.removeLast());
+    _applyState(_undoStack.removeLast());
     await _saveAllState();
     // 分组以词库为准，撤销不会把条目挪回去。
     await reconcileCategoriesWithLibrary();
@@ -586,7 +686,7 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
   Future<void> redo() async {
     if (_redoStack.isEmpty) return;
     _undoStack.add(_historySnapshot(state));
-    state = _withHistoryCounts(_redoStack.removeLast());
+    _applyState(_redoStack.removeLast());
     await _saveAllState();
     await reconcileCategoriesWithLibrary();
   }
@@ -1176,7 +1276,7 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
   void refresh() {
     _undoStack.clear();
     _redoStack.clear();
-    state = _withHistoryCounts(_loadState());
+    _applyState(_loadState());
   }
 
   /// 清除错误状态

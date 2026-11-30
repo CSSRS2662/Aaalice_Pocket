@@ -40,6 +40,7 @@ class CompletionOverlay extends StatelessWidget {
     required this.measurer,
     required this.geometry,
     this.tagSections = const {},
+    this.movableTags = const {},
     this.onInsertSeparator,
     this.isRelatedPinned = false,
     this.onToggleRelatedPin,
@@ -73,6 +74,7 @@ class CompletionOverlay extends StatelessWidget {
 
   /// Sections (1-based) of a grouped prompt that already hold each tag.
   final Map<String, List<int>> tagSections;
+  final Set<String> movableTags;
 
   /// Ends the tag being written with a comma; shown when given.
   final VoidCallback? onInsertSeparator;
@@ -211,6 +213,7 @@ class CompletionOverlay extends StatelessWidget {
                               showCount: showCount,
                               showMatchNote: settings.showMatchNotes,
                               tagSections: tagSections,
+                              movableTags: movableTags,
                               measurer: measurer,
                               geometry: geometry,
                               onSelected: onSelected,

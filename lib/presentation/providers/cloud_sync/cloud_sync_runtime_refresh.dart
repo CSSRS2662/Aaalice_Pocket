@@ -23,6 +23,7 @@ import '../online_gallery_prompt_tag_settings_provider.dart';
 import '../precise_ref_library_provider.dart';
 import '../preview_transparency_provider.dart';
 import '../prompt_regex_rules_provider.dart';
+import '../prompt_exclusion_provider.dart';
 import '../quality_preset_provider.dart';
 import '../quick_tag_cloud_gallery_provider.dart';
 import '../random_preset_provider.dart';
@@ -43,6 +44,7 @@ Future<void> refreshCloudSyncRuntime(Ref ref, Set<String> adapterIds) async {
       ref.read(dlssProvider).refreshPreferences();
     }
     ref.read(fixedTagsNotifierProvider.notifier).refresh();
+    ref.invalidate(promptExclusionProvider);
     ref.read(tagLibraryPageNotifierProvider.notifier).refresh();
     ref.invalidate(themeNotifierProvider);
     ref.invalidate(accentColorProvider);

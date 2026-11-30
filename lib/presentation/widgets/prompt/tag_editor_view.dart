@@ -27,7 +27,11 @@ import 'prompt_weight_controls.dart';
 import 'tag_editor_tree.dart';
 import 'tag_editor_commands.dart';
 import 'tag_editor_session.dart';
+import 'prompt_exclusion_scope.dart';
+import '../../../core/utils/prompt_exclusion.dart';
 import 'tag_selection_bar.dart';
+
+enum _ExclusionMenu { details, prioritize }
 
 class TagEditorView extends ConsumerStatefulWidget {
   static const scrollViewKey = ValueKey('tag-editor-scroll-view');
@@ -510,19 +514,35 @@ class _TagEditorViewState extends ConsumerState<TagEditorView> {
       session.select(tag.id);
     }
     session.endEdit();
+    final selectedTag = tag ?? session.selectedTags.singleOrNull;
+    final offset = selectedTag?.span.start;
+    final exclusions = PromptExclusionScope.of(context);
+    final conflict = offset == null ? null : exclusions?.resolve(offset);
     _menuOpen = true;
     _refresh();
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final position = overlay.globalToLocal(globalPosition);
     try {
-      final result = await showMenu<TagEditorAction>(
+      final result = await showMenu<Object>(
         context: context,
         position: RelativeRect.fromRect(
           Rect.fromLTWH(position.dx, position.dy, 1, 1),
           Offset.zero & overlay.size,
         ),
         items: [
+          if (conflict != null) ...[
+            PopupMenuItem(
+              value: _ExclusionMenu.details,
+              child: Text(context.l10n.promptExclusion_showConflicts),
+            ),
+            if (conflict.$2 == PromptExclusionRole.blocked)
+              PopupMenuItem(
+                value: _ExclusionMenu.prioritize,
+                child: Text(context.l10n.promptExclusion_prioritize),
+              ),
+            const PopupMenuDivider(),
+          ],
           for (final action in TagEditorAction.values)
             PopupMenuItem(
               value: action,
@@ -545,7 +565,15 @@ class _TagEditorViewState extends ConsumerState<TagEditorView> {
             ),
         ],
       );
-      if (mounted && result != null) await _action(result);
+      if (!mounted) return;
+      switch (result) {
+        case final TagEditorAction action:
+          await _action(action);
+        case _ExclusionMenu.prioritize:
+          PromptExclusionScope.of(context)?.prioritize(offset!);
+        case _ExclusionMenu.details:
+          await showPromptExclusionConflict(context, conflict!.$1, conflict.$2);
+      }
     } finally {
       if (mounted) {
         _menuOpen = false;
@@ -828,6 +856,9 @@ class _TagEditorViewState extends ConsumerState<TagEditorView> {
       onClose: session.clearSelection,
       onCopy: () => _action(TagEditorAction.copy),
       onSelectAll: session.selectAll,
+      onDelete: widget.enabled && commands.available(TagEditorAction.delete)
+          ? () => _action(TagEditorAction.delete)
+          : null,
       onMove:
           widget.enabled &&
               widget.onMoveSelection != null &&

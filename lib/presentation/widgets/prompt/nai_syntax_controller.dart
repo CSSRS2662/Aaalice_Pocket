@@ -4,6 +4,7 @@ import '../../../core/utils/alias_parser.dart';
 import '../../../core/utils/character_prompt_block_parser.dart';
 import '../../../core/utils/prompt_edit_document.dart';
 import 'prompt_display_controller.dart';
+import 'prompt_exclusion_scope.dart';
 
 /// NAI 语法高亮控制器
 /// 继承 TextEditingController，重写 buildTextSpan 实现语法着色
@@ -165,11 +166,68 @@ class NaiSyntaxController extends TextEditingController {
     return TextSpan(
       style: baseStyle,
       children: _applyComposingUnderline(
-        resolvedSpans,
+        _applyExclusionColors(context, resolvedSpans, baseStyle),
         baseStyle,
         withComposing,
       ),
     );
+  }
+
+  List<TextSpan> _applyExclusionColors(
+    BuildContext context,
+    List<TextSpan> spans,
+    TextStyle baseStyle,
+  ) {
+    final highlights = PromptExclusionScope.of(context)?.highlights;
+    if (highlights == null || highlights.isEmpty) return spans;
+    final scheme = Theme.of(context).colorScheme;
+    var offset = 0;
+    return [
+      for (final span in spans)
+        ...() {
+          final value = span.text ?? '';
+          final start = offset;
+          final end = offset += value.length;
+          final matches =
+              highlights
+                  .where((mark) => mark.$1.start < end && mark.$1.end > start)
+                  .toList()
+                ..sort((a, b) => a.$1.start.compareTo(b.$1.start));
+          if (matches.isEmpty) return [span];
+          final parts = <TextSpan>[];
+          var cursor = start;
+          for (final (range, role) in matches) {
+            final left = range.start.clamp(start, end);
+            final right = range.end.clamp(start, end);
+            if (cursor < left) {
+              parts.add(
+                TextSpan(
+                  text: value.substring(cursor - start, left - start),
+                  style: span.style,
+                ),
+              );
+            }
+            parts.add(
+              TextSpan(
+                text: value.substring(left - start, right - start),
+                style: (span.style ?? baseStyle).copyWith(
+                  color: promptExclusionColor(scheme, role),
+                ),
+              ),
+            );
+            cursor = right;
+          }
+          if (cursor < end) {
+            parts.add(
+              TextSpan(
+                text: value.substring(cursor - start),
+                style: span.style,
+              ),
+            );
+          }
+          return parts;
+        }(),
+    ];
   }
 
   /// 给输入法预编辑区加下划线，语法着色照旧，只标出尚未上屏的部分。

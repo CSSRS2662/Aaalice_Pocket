@@ -124,7 +124,9 @@ class _CharacterWorkspaceEditorState
   void _commit(bool negative) {
     final character = _current;
     if (character == null) return;
-    final text = _groups.groupsFor(negative).effectiveText;
+    final groups = _groups.groupsFor(negative);
+    groups.commitTextEdits();
+    final text = groups.effectiveText;
     final next = negative
         ? character.copyWith(negativePrompt: text)
         : character.copyWith(prompt: text);

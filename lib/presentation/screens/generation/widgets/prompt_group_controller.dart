@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/utils/prompt_exclusion.dart';
 import '../../../../data/models/gallery/prompt_group_snapshot.dart';
 import '../../../../data/services/prompt_group/character_section_store.dart';
 import '../../../widgets/prompt/nai_syntax_controller.dart';
@@ -55,13 +56,16 @@ class PromptGroupSection {
 
   Map<String, Object?> toJson() => toSnapshot().toJson();
 
-  PromptGroupSectionSnapshot toSnapshot() => PromptGroupSectionSnapshot(
+  PromptGroupSectionSnapshot toSnapshot({
+    Map<String, List<int>> activation = const {},
+  }) => PromptGroupSectionSnapshot(
     id: id,
     text: controller.text,
     enabled: enabled,
     collapsed: collapsed,
     fixedTagId: fixedTagId,
     keepInMain: keepInMain,
+    activation: activation,
   );
 
   void dispose() {
@@ -73,28 +77,71 @@ class PromptGroupSection {
 class PromptGroupCollection extends ChangeNotifier {
   PromptGroupCollection.single(String text) {
     _insert(PromptGroupSection(id: _newId(), text: text));
+    _exclusion.sync(_exclusionSections);
   }
 
   PromptGroupCollection.fromJson(Object? raw, {required String fallbackText}) {
+    final priorities = <String, Map<String, List<int>>>{};
     if (raw is List) {
       for (final value in raw.take(64)) {
         final snapshot = PromptGroupSectionSnapshot.fromJson(value);
         if (snapshot == null) continue;
-        _insert(
-          PromptGroupSection.fromSnapshot(
-            snapshot,
-            id: snapshot.id.trim().isEmpty ? _newId() : snapshot.id,
-          ),
+        final section = PromptGroupSection.fromSnapshot(
+          snapshot,
+          id: snapshot.id.trim().isEmpty ? _newId() : snapshot.id,
         );
+        _insert(section);
+        priorities[section.id] = snapshot.activation;
       }
     }
     if (_sections.isEmpty) {
       _insert(PromptGroupSection(id: _newId(), text: fallbackText));
     }
+    _exclusion.restore(_sectionsForExclusion(priorities));
   }
 
   static int _nextId = 0;
   final List<PromptGroupSection> _sections = [];
+  final _exclusion = PromptExclusionTracker();
+  List<PromptExclusionGroup>? _resolvedRules;
+  PromptExclusionResult? _resolvedExclusion;
+
+  List<PromptExclusionSection> _sectionsForExclusion(
+    Map<String, Map<String, List<int>>> priorities,
+  ) => [
+    for (final section in _sections)
+      (
+        id: section.id,
+        text: section.controller.text,
+        enabled: section.enabled,
+        activation: priorities[section.id] ?? const {},
+      ),
+  ];
+
+  List<PromptExclusionSection> get _exclusionSections =>
+      _sectionsForExclusion(const {});
+
+  PromptExclusionResult exclusionResult(List<PromptExclusionGroup> rules) {
+    if (!identical(_resolvedRules, rules) || _resolvedExclusion == null) {
+      _resolvedRules = rules;
+      _resolvedExclusion = _exclusion.resolve(_exclusionSections, rules);
+    }
+    return _resolvedExclusion!;
+  }
+
+  void prioritizeTag(String section, int offset) {
+    _exclusion.prioritize(_exclusionSections, section, offset);
+    notifyListeners();
+  }
+
+  void commitTextEdits() => notifyListeners();
+
+  @override
+  void notifyListeners() {
+    _exclusion.sync(_exclusionSections);
+    _resolvedExclusion = null;
+    super.notifyListeners();
+  }
 
   /// A section the editor UI should open next; set when one is added.
   String? _editRequest;
@@ -227,7 +274,9 @@ class PromptGroupCollection extends ChangeNotifier {
     final index = indexOf(id);
     if (index < 0) return null;
     final removed = _sections.removeAt(index);
-    final snapshot = removed.toSnapshot();
+    final snapshot = removed.toSnapshot(
+      activation: _exclusion.activationFor(removed.id),
+    );
     removed.dispose();
     notifyListeners();
     return (index: index, snapshot: snapshot);
@@ -296,6 +345,13 @@ class PromptGroupCollection extends ChangeNotifier {
   }
 
   void replaceWith(String text) {
+    if (_sections.length == 1 &&
+        _sections.single.enabled &&
+        !_sections.single.isFixedTag) {
+      _sections.single.controller.text = text;
+      notifyListeners();
+      return;
+    }
     for (final section in _sections) {
       section.dispose();
     }
@@ -305,21 +361,23 @@ class PromptGroupCollection extends ChangeNotifier {
   }
 
   void restore(Iterable<PromptGroupSectionSnapshot> snapshots) {
+    final priorities = <String, Map<String, List<int>>>{};
     for (final section in _sections) {
       section.dispose();
     }
     _sections.clear();
     for (final snapshot in snapshots.take(64)) {
-      _insert(
-        PromptGroupSection.fromSnapshot(
-          snapshot,
-          id: snapshot.id.trim().isEmpty ? _newId() : snapshot.id,
-        ),
+      final section = PromptGroupSection.fromSnapshot(
+        snapshot,
+        id: snapshot.id.trim().isEmpty ? _newId() : snapshot.id,
       );
+      _insert(section);
+      priorities[section.id] = snapshot.activation;
     }
     if (_sections.isEmpty) {
       _insert(PromptGroupSection(id: _newId(), text: ''));
     }
+    _exclusion.restore(_sectionsForExclusion(priorities));
     notifyListeners();
   }
 
@@ -334,11 +392,12 @@ class PromptGroupCollection extends ChangeNotifier {
   }
 
   List<Map<String, Object?>> toJson() => [
-    for (final section in _sections) section.toJson(),
+    for (final section in toSnapshot()) section.toJson(),
   ];
 
   List<PromptGroupSectionSnapshot> toSnapshot() => [
-    for (final section in _sections) section.toSnapshot(),
+    for (final section in _sections)
+      section.toSnapshot(activation: _exclusion.activationFor(section.id)),
   ];
 
   PromptGroupSection? _find(String id) {

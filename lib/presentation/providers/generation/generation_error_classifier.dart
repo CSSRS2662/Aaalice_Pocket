@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/network/request_builders/precise_reference_limit_exception.dart';
 import '../../../core/utils/inpaint_mask/empty_inpaint_mask_exception.dart';
 
 /// Whether retrying a failed generation request can succeed.
@@ -24,7 +25,8 @@ int? _httpStatus(Object error) {
 
 /// Rejected locally from the same inputs, so retrying only delays the error.
 bool isDeterministicGenerationError(Object? error) =>
-    EmptyInpaintMaskException.matches(error);
+    EmptyInpaintMaskException.matches(error) ||
+    PreciseReferenceLimitException.matches(error);
 
 /// Whether a generation error says the endpoint cannot serve streaming output.
 bool isStreamingGenerationUnsupportedError(Object? error) {

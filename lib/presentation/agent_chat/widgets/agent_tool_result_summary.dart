@@ -123,6 +123,7 @@ String? _outcome(AppLocalizations l10n, Map decoded, String toolName) {
         'list_character_library' ||
         'list_vibe_library' ||
         'list_precise_reference_library' => ('entries', 'entries'),
+        'list_prompt_exclusion_groups' => ('groups', 'entries'),
         'list_tag_library_categories' => ('categories', 'categories'),
         'list_online_gallery_sources' => ('sources', 'sources'),
         'search_local_gallery' ||
@@ -163,7 +164,7 @@ String? _entityOutcome(AppLocalizations l10n, Map decoded, String toolName) {
       summary = enabled ? l10n.common_enabled : l10n.common_disabled;
     }
   }
-  for (final key in const ['entry', 'item', 'category', 'character']) {
+  for (final key in const ['entry', 'item', 'category', 'character', 'group']) {
     if (decoded[key] case final Map entity) {
       final name = entity['name'] ?? entity['title'];
       if (name is String && name.trim().isNotEmpty) {

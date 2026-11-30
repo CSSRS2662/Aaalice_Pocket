@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
-import '../../../core/enums/precise_ref_type.dart';
 import '../../../core/utils/focused_inpaint_utils.dart';
 import '../image/image_params.dart';
+import '../precise_ref/precise_ref_type_codec.dart';
 import '../vibe/vibe_reference.dart';
 
 /// 队列任务确认时的聚焦重绘状态；它属于任务自带的源图，执行时不能借用生成页当前状态
@@ -86,7 +86,10 @@ abstract final class ReplicationTaskGenerationSnapshot {
       for (final reference in params.preciseReferences)
         {
           'image': base64Encode(reference.image),
-          'type': reference.type.name,
+          ...encodePreciseRefType(
+            reference.type,
+            preferSameOutfit: reference.preferSameOutfit,
+          ),
           'strength': reference.strength,
           'fidelity': reference.fidelity,
           'enabled': reference.enabled,
@@ -221,15 +224,11 @@ abstract final class ReplicationTaskGenerationSnapshot {
     if (item is! Map || item['image'] is! String || item['type'] is! String) {
       throw const FormatException('Invalid queued precise reference');
     }
-    final type = PreciseRefType.values
-        .where((value) => value.name == item['type'])
-        .firstOrNull;
-    if (type == null) {
-      throw const FormatException('Invalid queued precise reference type');
-    }
+    final settings = decodePreciseRefType(item);
     return PreciseReference(
       image: _bytes(item['image'])!,
-      type: type,
+      type: settings.type,
+      preferSameOutfit: settings.preferSameOutfit,
       strength: (item['strength'] as num?)?.toDouble() ?? 1,
       fidelity: (item['fidelity'] as num?)?.toDouble() ?? 1,
       enabled: item['enabled'] != false,

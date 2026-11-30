@@ -12,6 +12,7 @@ class AutocompleteConfig {
     this.autoInsertComma = true,
     this.replaceUnderscoreWithSpace = false,
     this.treatSpacesAsSeparators = false,
+    this.showRelatedAfterInsert = true,
   });
 
   /// Overrides the user-level result count only for space-constrained fields.
@@ -25,4 +26,5 @@ class AutocompleteConfig {
   final bool autoInsertComma;
   final bool replaceUnderscoreWithSpace;
   final bool treatSpacesAsSeparators;
+  final bool showRelatedAfterInsert;
 }

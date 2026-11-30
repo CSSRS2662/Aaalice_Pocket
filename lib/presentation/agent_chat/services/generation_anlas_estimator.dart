@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/anlas_calculator.dart';
 import '../../../data/models/image/image_params.dart';
+import '../../../data/models/user/user_subscription.dart';
 import '../../providers/image_generation_provider.dart';
 import '../../providers/subscription_provider.dart';
 
@@ -29,7 +30,7 @@ class GenerationAnlasEstimator {
       smeaDyn: params.effectiveSmeaDyn,
       model: params.model,
       subscriptionTier: tier,
-      opusQuotaExhausted: subscription?.usage?.isNegative ?? false,
+      opusQuotaExhausted: subscription?.usage?.isExhausted ?? false,
       strength: switch (params.action) {
         ImageGenerationAction.img2img => params.strength,
         ImageGenerationAction.infill => params.inpaintStrength,

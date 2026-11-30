@@ -109,7 +109,8 @@ class PromptInputController extends ChangeNotifier {
   }
 
   String commitGroupedPrompt({required bool negative}) {
-    final text = groupsFor(negative).effectiveText;
+    final groups = groupsFor(negative);
+    final text = groups.effectiveText;
     final target = negative ? negativeController : promptController;
     if (target.text != text) {
       target.value = TextEditingValue(
@@ -117,8 +118,7 @@ class PromptInputController extends ChangeNotifier {
         selection: TextSelection.collapsed(offset: text.length),
       );
     }
-    _persistGroupState();
-    notifyListeners();
+    groups.commitTextEdits();
     return text;
   }
 
@@ -216,7 +216,7 @@ class PromptInputController extends ChangeNotifier {
     required String prompt,
   }) {
     final groups = groupsFor(negative);
-    if (groups.effectiveText != prompt) groups.replaceWith(prompt);
+    if (!groups.matchesPrompt(prompt)) groups.replaceWith(prompt);
   }
 
   void _restoreGroupState({

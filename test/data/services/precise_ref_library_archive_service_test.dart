@@ -26,6 +26,7 @@ class _FailingCommitStorage extends PreciseRefLibraryStorageService {
     required String id,
     required String name,
     required PreciseRefType type,
+    bool? preferSameOutfit,
     required double strength,
     required double fidelity,
     required bool isFavorite,
@@ -114,6 +115,29 @@ void main() {
     expect(duplicate.id, isNot(anyOf(source.id, imported.id)));
     expect(await storage.getAllEntries(), hasLength(3));
     await expectNoStagingLeft();
+  });
+
+  test('配置包保留服装参考和关闭的同款服装偏好', () async {
+    final outfit = await storage.importFromBytes(
+      _pngBytes(),
+      name: '服装',
+      type: PreciseRefType.costume,
+    );
+    final character = await storage.importFromBytes(
+      _pngBytes(),
+      name: '角色与风格',
+      type: PreciseRefType.characterAndStyle,
+      preferSameOutfit: false,
+    );
+    final path = p.join(tempDir.path, 'outfits.naipreciseref');
+    await archives.exportToPath(entries: [outfit, character], outputPath: path);
+    final imported = {
+      for (final entry in await archives.importFromPath(path))
+        entry.name: entry,
+    };
+    expect(imported[outfit.name]!.type, PreciseRefType.costume);
+    expect(imported[character.name]!.type, PreciseRefType.characterAndStyle);
+    expect(imported[character.name]!.preferSameOutfit, isFalse);
   });
 
   test('解压与校验经过共享计算闸门在后台完成', () async {

@@ -12,6 +12,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       var copies = 0;
       var moves = 0;
+      var deletions = 0;
       await tester.pumpWidget(
         MaterialApp(
           locale: const Locale('zh'),
@@ -31,6 +32,7 @@ void main() {
                   onSelectAll: () {},
                   onCopy: () => copies++,
                   onMove: () => moves++,
+                  onDelete: () => deletions++,
                 ),
               ),
             ),
@@ -39,12 +41,15 @@ void main() {
       );
       final copy = find.byKey(const ValueKey('tag-selection-copy'));
       final move = find.byKey(const ValueKey('tag-selection-move'));
+      final delete = find.byKey(const ValueKey('tag-selection-delete'));
       expect(tester.getSize(copy).height, greaterThanOrEqualTo(44));
       expect(tester.getSize(move).height, greaterThanOrEqualTo(44));
       await tester.tap(copy);
       await tester.tap(move);
+      await tester.tap(delete);
       expect(copies, 1);
       expect(moves, 1);
+      expect(deletions, 1);
       expect(tester.takeException(), isNull);
     });
   }

@@ -13,6 +13,39 @@ import 'package:nai_launcher/presentation/providers/tag_library_page_provider.da
 import '../../helpers/memory_local_storage.dart';
 
 void main() {
+  test(
+    'recently disabled tags expire after three consecutive unused requests',
+    () async {
+      final storage = MemoryLocalStorage();
+      ProviderContainer createContainer() => ProviderContainer(
+        overrides: [localStorageServiceProvider.overrideWithValue(storage)],
+      );
+      final original = createContainer();
+      addTearDown(original.dispose);
+      final notifier = original.read(fixedTagsNotifierProvider.notifier);
+      final active = await notifier.addEntry(name: 'Active', content: 'smile');
+      final recent = await notifier.addEntry(name: 'Recent', content: 'hat');
+      await notifier.addEntry(name: 'Never', content: 'cat', enabled: false);
+      await notifier.toggleEnabled(recent.id);
+      notifier.recordCompletedGeneration({});
+      notifier.recordCompletedGeneration({recent.id});
+      notifier.recordCompletedGeneration({});
+      notifier.recordCompletedGeneration({});
+
+      final reopened = createContainer();
+      addTearDown(reopened.dispose);
+      Iterable<String> shown() => reopened
+          .read(fixedTagsNotifierProvider)
+          .recentlyEnabledEntries(FixedTagPromptType.positive)
+          .map((entry) => entry.id);
+      expect(shown(), [active.id, recent.id]);
+      reopened
+          .read(fixedTagsNotifierProvider.notifier)
+          .recordCompletedGeneration({});
+      expect(shown(), [active.id]);
+    },
+  );
+
   group('FixedTagsState prompt type filtering', () {
     test('keeps existing positive prefix and suffix assembly unchanged', () {
       final state = FixedTagsState(

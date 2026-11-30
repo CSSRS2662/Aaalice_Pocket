@@ -71,6 +71,7 @@ class CharacterConversionService {
   CharacterConversionResult convert(
     ui_character.CharacterPromptConfig config, {
     bool resolveAliases = true,
+    String Function(String id, String prompt, bool negative)? filterPrompt,
   }) {
     // 仅负向角色也是有效角色，NovelAI 会把它映射到独立角色 UC。
     final enabledCharacters = config.characters
@@ -100,10 +101,11 @@ class CharacterConversionService {
       // 先展开别名，再由共享解析器拆分角色词库扩展语法。这样通过
       // `<词库名>` 添加的角色也不会把 `negative` 标记发送给 NovelAI。
       String resolvedPromptSource = PromptEditDocument.effectiveText(
-        uiChar.prompt,
+        filterPrompt?.call(uiChar.id, uiChar.prompt, false) ?? uiChar.prompt,
       );
       String resolvedNegativePrompt = PromptEditDocument.effectiveText(
-        uiChar.negativePrompt,
+        filterPrompt?.call(uiChar.id, uiChar.negativePrompt, true) ??
+            uiChar.negativePrompt,
       );
 
       if (resolveAliases) {

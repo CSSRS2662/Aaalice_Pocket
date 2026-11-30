@@ -46,6 +46,7 @@ class CompletionCandidateRows extends StatelessWidget {
     required this.showCount,
     required this.showMatchNote,
     required this.tagSections,
+    required this.movableTags,
     required this.measurer,
     required this.geometry,
     required this.onSelected,
@@ -66,6 +67,7 @@ class CompletionCandidateRows extends StatelessWidget {
   final bool showCount;
   final bool showMatchNote;
   final Map<String, List<int>> tagSections;
+  final Set<String> movableTags;
   final CompletionTileMeasurer measurer;
   final CompletionListGeometry geometry;
   final ValueChanged<int> onSelected;
@@ -168,8 +170,19 @@ class CompletionCandidateRows extends StatelessWidget {
                                     state.candidates[index].stableId,
                                   ),
                                   heat: heat?.call(state.candidates[index]),
-                                  onTap: () => onSelected(index),
-                                  onLongPress: onLongPressed == null
+                                  onTap:
+                                      !state.candidates[index].isExisting ||
+                                          (picked == null &&
+                                              movableTags.contains(
+                                                state
+                                                    .candidates[index]
+                                                    .canonicalTag,
+                                              ))
+                                      ? () => onSelected(index)
+                                      : null,
+                                  onLongPress:
+                                      onLongPressed == null ||
+                                          state.candidates[index].isExisting
                                       ? null
                                       : () => onLongPressed!(index),
                                 ),

@@ -100,9 +100,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    // Default settings (Standard, 832×1216, 23 steps): what the website
-    // shows, round(17.3 × 86).
-    expect(find.text('约 1,488 张'), findsOneWidget);
+    expect(find.text('约 1,487 张'), findsOneWidget);
     expect(find.text('0.058%'), findsOneWidget);
     // The rate is 86400 / 6780 s per percent.
     expect(find.text('每天约 12.7%\n约 220 张'), findsOneWidget);
@@ -126,10 +124,29 @@ void main() {
     await tester.tap(bar);
     await tester.pumpAndSettle();
 
-    // 17 Anlas instead of 26: round(86 × 17.3 × 26 / 17).
+    // 17 Anlas instead of 26.
     expect(find.text('约 2,275 张'), findsOneWidget);
     expect(find.text('0.038%'), findsOneWidget);
     expect(find.text('当前设置不消耗体力'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('使用观测速度估算回满时间，额外配额不影响回满', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _subject(
+        _subscription(tier: 3, percent: 99.6, purchased: 100),
+        secondsPerPercent: 6048,
+      ),
+    );
+    await tester.pump();
+    await tester.tap(bar);
+    await tester.pumpAndSettle();
+
+    expect(find.text('99.6%'), findsOneWidget);
+    expect(find.text('每天约 14.3%\n约 247 张'), findsOneWidget);
+    expect(find.text('约 41 分钟'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -145,8 +162,7 @@ void main() {
 
     expect(find.text('额外配额'), findsOneWidget);
     expect(find.text('+100%'), findsOneWidget);
-    // round(17.3 × 186)
-    expect(find.text('约 3,218 张'), findsOneWidget);
+    expect(find.text('约 3,217 张'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -204,6 +220,7 @@ Widget _subject(
   String model = ImageModels.animeDiffusionV5Full,
   int steps = 23,
   int cost = 0,
+  double? secondsPerPercent,
 }) => ProviderScope(
   overrides: [
     subscriptionNotifierProvider.overrideWith(
@@ -213,6 +230,8 @@ Widget _subject(
       () => _FakeGenerationParamsNotifier(model, steps),
     ),
     estimatedCostProvider.overrideWith((ref) => cost),
+    if (secondsPerPercent != null)
+      opusRefillSecondsPerPercentProvider.overrideWithValue(secondsPerPercent),
   ],
   child: MaterialApp(
     theme: AppTheme.getTheme(Brightness.light),

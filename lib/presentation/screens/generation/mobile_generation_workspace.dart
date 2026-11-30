@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/request_builders/precise_reference_send_filter.dart';
+import '../../../core/services/anlas_calculator.dart';
 import '../../../data/models/image/image_params.dart';
 import '../../providers/image_generation_provider.dart';
 import '../../themes/theme_extension.dart';
@@ -18,14 +20,11 @@ import 'widgets/prompt_input_controller.dart';
 
 /// 当前模型下实际生效的参考输入数量，用于参考页签的计数。
 int effectiveReferenceCount(ImageParams params) {
-  final capabilities = params.capabilities;
   return (params.sourceImage != null ? 1 : 0) +
-      (capabilities.supportsVibeTransfer
+      (AnlasCalculator.usesVibeReferences(params)
           ? params.enabledVibeReferencesV4.length
           : 0) +
-      (capabilities.supportsPreciseReference
-          ? params.enabledPreciseReferences.length
-          : 0);
+      resolveSendablePreciseReferences(params).length;
 }
 
 /// 移动端生成工作台：页签栏 + 可横滑切换的页签面板。

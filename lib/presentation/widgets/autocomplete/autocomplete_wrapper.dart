@@ -980,6 +980,10 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
           onOpenSettings: _openAutocompleteSettings,
           // On touch the popup may cover the editor's own 分词 key.
           tagSections: _tagSections,
+          movableTags: {
+            for (final tag in _tagSections.keys)
+              if (_moveSources(tag).isNotEmpty) tag,
+          },
           onInsertSeparator:
               context.interactionPolicy.prefersTouchPresentation &&
                   !(widget.config?.treatSpacesAsSeparators ?? false)
@@ -1133,12 +1137,55 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
     return index < 0 || index >= candidates.length ? null : candidates[index];
   }
 
-  /// A tap inserts the tile, or picks and drops it in multi-select.
+  Iterable<int> _moveSources(String tag) {
+    final scope = CompletionExclusionScope.maybeOf(context);
+    final sections = _tagSections[tag];
+    if (scope == null ||
+        scope.takeTagFromSection == null ||
+        sections == null ||
+        sections.contains(scope.sectionNumber)) {
+      return const [];
+    }
+    return sections.where(scope.movableSections.contains);
+  }
+
   void _tapIndex(int index) {
-    if (!_picks.active) {
-      _selectIndex(index);
-    } else if (_candidateAt(index) case final candidate?) {
+    final candidate = _candidateAt(index);
+    if (candidate == null) return;
+    if (_picks.active) {
       _picks.toggle(candidate);
+    } else if (candidate.isExisting) {
+      _moveExistingTag(candidate);
+    } else {
+      _insert([candidate]);
+    }
+  }
+
+  void _moveExistingTag(CompletionCandidate candidate) {
+    final query = _orchestrator?.state.query;
+    final text = widget.controller.text;
+    if (query == null || query.fullText != text) return;
+
+    final tag = candidate.canonicalTag;
+    final range = query.replacementRange;
+    final remaining = text.replaceRange(range.start, range.end, ',');
+    if (PromptTokenParser.contextTags(
+      text: remaining,
+      cursorPosition: range.start,
+      max: remaining.length,
+    ).contains(tag)) {
+      return;
+    }
+
+    final takeTag = CompletionExclusionScope.maybeOf(
+      context,
+    )?.takeTagFromSection;
+    if (takeTag == null) return;
+    for (final number in _moveSources(tag)) {
+      final fragment = takeTag(number, tag);
+      if (fragment == null) continue;
+      _insert([candidate], movedFragment: fragment);
+      return;
     }
   }
 
@@ -1183,7 +1230,7 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
     _insert([candidate]);
   }
 
-  void _insert(List<CompletionCandidate> candidates) {
+  void _insert(List<CompletionCandidate> candidates, {String? movedFragment}) {
     final query = _orchestrator?.state.query;
     if (query == null) return;
     final settings = ref.read(autocompleteSettingsProvider);
@@ -1191,16 +1238,24 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
     final completedTags = query.kind == CompletionQueryKind.tag
         ? tags
         : const <String>[];
-    final applied = PromptTokenParser.applyAll(
-      text: widget.controller.text,
-      query: query,
-      canonicalTags: tags,
-      autoInsertComma:
-          settings.autoInsertComma && (widget.config?.autoInsertComma ?? true),
-      replaceUnderscores:
-          settings.replaceUnderscores ||
-          (widget.config?.replaceUnderscoreWithSpace ?? false),
-    );
+    final applied = movedFragment == null
+        ? PromptTokenParser.applyAll(
+            text: widget.controller.text,
+            query: query,
+            canonicalTags: tags,
+            autoInsertComma:
+                settings.autoInsertComma &&
+                (widget.config?.autoInsertComma ?? true),
+            replaceUnderscores:
+                settings.replaceUnderscores ||
+                (widget.config?.replaceUnderscoreWithSpace ?? false),
+          )
+        : PromptTokenParser.applyFragment(
+            text: widget.controller.text,
+            query: query,
+            fragment: movedFragment,
+            autoInsertComma: true,
+          );
     _applyingSuggestion = true;
     widget.controller.value = TextEditingValue(
       text: applied.text,
@@ -1210,12 +1265,14 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
     _scheduleCursorMetricsUpdate();
     widget.onChanged?.call(applied.text);
     widget.onSuggestionSelected?.call(applied.text);
-    if (settings.personalRankingEnabled) {
+    if (movedFragment == null && settings.personalRankingEnabled) {
       for (final tag in completedTags) {
         unawaited(ref.read(tagUsageHistoryProvider).record(tag));
       }
     }
-    if (completedTags.isNotEmpty && settings.pairLearningEnabled) {
+    if (movedFragment == null &&
+        completedTags.isNotEmpty &&
+        settings.pairLearningEnabled) {
       final insertAt = query.replacementRange.start;
       var previous = PromptTokenParser.contextTags(
         text: query.fullText.substring(0, insertAt),
@@ -1232,7 +1289,9 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
     _selectedId = null;
     _dismissOverlay();
     final nextRelatedTag = _pinnedRelatedTag ?? completedTags.lastOrNull;
-    if (settings.relatedTagsEnabled && nextRelatedTag != null) {
+    if (settings.relatedTagsEnabled &&
+        (widget.config?.showRelatedAfterInsert ?? true) &&
+        nextRelatedTag != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _hasInputFocus) {
           _startQuery(related: true, relatedTagOverride: nextRelatedTag);

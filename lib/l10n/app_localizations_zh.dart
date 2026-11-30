@@ -9,6 +9,69 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get promptExclusion_title => '词条互斥';
+
+  @override
+  String get promptExclusion_conflicts => '当前冲突';
+
+  @override
+  String get promptExclusion_noConflicts => '当前没有互斥冲突';
+
+  @override
+  String get promptExclusion_name => '互斥组名称';
+
+  @override
+  String get promptExclusion_tags => '词条，用逗号或换行分隔';
+
+  @override
+  String get promptExclusion_zone => '分区';
+
+  @override
+  String get promptExclusion_zoneName => '分区名称';
+
+  @override
+  String get promptExclusion_addZone => '添加分区';
+
+  @override
+  String get promptExclusion_dissolveZone => '删除分区，词条各自保留';
+
+  @override
+  String get promptExclusion_moveTags => '移动词条';
+
+  @override
+  String get promptExclusion_moveTo => '目标分区';
+
+  @override
+  String get promptExclusion_standalone => '各自独立';
+
+  @override
+  String get promptExclusion_standaloneTags => '独立词条，用逗号或换行分隔';
+
+  @override
+  String get promptExclusion_changed => '互斥组已变更，请重新打开后再编辑。';
+
+  @override
+  String get promptExclusion_duplicate => '同一词条在所有互斥组中只能出现一次。';
+
+  @override
+  String get promptExclusion_showConflicts => '查看互斥冲突';
+
+  @override
+  String get promptExclusion_prioritize => '优先生效';
+
+  @override
+  String get promptExclusion_blocks => '屏蔽';
+
+  @override
+  String get promptExclusion_blockedBy => '被以下词条屏蔽';
+
+  @override
+  String get promptExclusion_blocked => '被屏蔽的词条';
+
+  @override
+  String get promptExclusion_noGroups => '还没有互斥组';
+
+  @override
   String get sidebarSort_title => '排序方式';
 
   @override
@@ -1282,6 +1345,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentChat_toolEditPromptSections => '编辑提示词分区';
+
+  @override
+  String get agentChat_toolListExclusions => '查看词条互斥组';
+
+  @override
+  String get agentChat_toolCreateExclusion => '创建词条互斥组';
+
+  @override
+  String get agentChat_toolEditExclusion => '编辑词条互斥组';
 
   @override
   String get agentChat_toolCharacterLibrary => '角色库';
@@ -6504,6 +6576,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fixedTags_enabled => '已启用';
 
   @override
+  String get fixedTags_recentlyEnabled => '最近启用';
+
+  @override
   String get fixedTags_enabledOnly => '只看启用';
 
   @override
@@ -8777,7 +8852,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get preciseRef_fidelity => '保真度';
 
   @override
-  String get preciseRef_v4Only => '此功能仅 V4.5 模型支持';
+  String get preciseRef_supportedModels =>
+      '使用精准参考请选择 V4.5、V5 Curated 或 V5 Full 标准档。';
 
   @override
   String get preciseRef_typeCharacter => '角色';
@@ -8787,6 +8863,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get preciseRef_typeCharacterAndStyle => '角色+风格';
+
+  @override
+  String get preciseRef_typeOutfit => '服装';
+
+  @override
+  String get preciseRef_preferSameOutfit => '优先同款服装';
+
+  @override
+  String get preciseRef_outfitUnsupported => '当前模型不支持服装参考，生成时将跳过。';
+
+  @override
+  String get preciseRef_inpaintUnsupported => '当前模型局部重绘时不会发送精准参考。';
+
+  @override
+  String preciseRef_limitExceeded(int max) {
+    return '精准参考最多 $max 个，请移除或禁用多余的参考。';
+  }
 
   @override
   String get preciseRef_costHint => '使用精准参考会消耗额外点数';
@@ -15343,6 +15436,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stamina_refillRate => '回充速度';
 
   @override
+  String stamina_refillDayPercent(String percent) {
+    return '每天约 $percent%';
+  }
+
+  @override
   String stamina_refillRateValue(String percent, String count) {
     return '每天约 $percent%\n约 $count 张';
   }
@@ -15368,8 +15466,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String stamina_aboutHours(Object hours) {
-    return '约 $hours 小时';
+  String stamina_aboutMinutes(int minutes) {
+    return '约 $minutes 分钟';
+  }
+
+  @override
+  String stamina_aboutHoursMinutes(int hours, int minutes) {
+    return '约 $hours 小时 $minutes 分钟';
   }
 
   @override
@@ -15377,7 +15480,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get stamina_rateNote =>
-      '张数按当前档位、尺寸、步数与重绘强度下一张图的 Anlas 价格折算：官方按价格扣减体力，默认的标准档 832×1216、23 步约每 1% 17 张。回充速度与回满时间取服务端当前的速度。';
+      '张数按当前设置下每批首张的 Anlas 价格折算。回充估算优先采用近期实际增量，观测不足时使用服务端速度。额外配额不影响回满时间。';
 
   @override
   String get stamina_rulesTitle => '规则';
@@ -16166,6 +16269,69 @@ class AppLocalizationsZh extends AppLocalizations {
 /// The translations for Chinese, using the Han script (`zh_Hant`).
 class AppLocalizationsZhHant extends AppLocalizationsZh {
   AppLocalizationsZhHant() : super('zh_Hant');
+
+  @override
+  String get promptExclusion_title => '詞條互斥';
+
+  @override
+  String get promptExclusion_conflicts => '目前衝突';
+
+  @override
+  String get promptExclusion_noConflicts => '目前沒有互斥衝突';
+
+  @override
+  String get promptExclusion_name => '互斥組名稱';
+
+  @override
+  String get promptExclusion_tags => '詞條，以逗號或換行分隔';
+
+  @override
+  String get promptExclusion_zone => '分區';
+
+  @override
+  String get promptExclusion_zoneName => '分區名稱';
+
+  @override
+  String get promptExclusion_addZone => '新增分區';
+
+  @override
+  String get promptExclusion_dissolveZone => '刪除分區，詞條各自保留';
+
+  @override
+  String get promptExclusion_moveTags => '移動詞條';
+
+  @override
+  String get promptExclusion_moveTo => '目標分區';
+
+  @override
+  String get promptExclusion_standalone => '各自獨立';
+
+  @override
+  String get promptExclusion_standaloneTags => '獨立詞條，以逗號或換行分隔';
+
+  @override
+  String get promptExclusion_changed => '互斥組已變更，請重新開啟後再編輯。';
+
+  @override
+  String get promptExclusion_duplicate => '同一詞條在所有互斥組中只能出現一次。';
+
+  @override
+  String get promptExclusion_showConflicts => '查看互斥衝突';
+
+  @override
+  String get promptExclusion_prioritize => '優先生效';
+
+  @override
+  String get promptExclusion_blocks => '排除';
+
+  @override
+  String get promptExclusion_blockedBy => '被下列詞條排除';
+
+  @override
+  String get promptExclusion_blocked => '已排除的詞條';
+
+  @override
+  String get promptExclusion_noGroups => '尚無互斥組';
 
   @override
   String get sidebarSort_title => '排序方式';
@@ -17441,6 +17607,15 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get agentChat_toolEditPromptSections => '編輯提示詞分區';
+
+  @override
+  String get agentChat_toolListExclusions => '查看詞條互斥組';
+
+  @override
+  String get agentChat_toolCreateExclusion => '建立詞條互斥組';
+
+  @override
+  String get agentChat_toolEditExclusion => '編輯詞條互斥組';
 
   @override
   String get agentChat_toolCharacterLibrary => '角色庫';
@@ -22664,6 +22839,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get fixedTags_enabled => '已啟用';
 
   @override
+  String get fixedTags_recentlyEnabled => '最近啟用';
+
+  @override
   String get fixedTags_enabledOnly => '只看啟用';
 
   @override
@@ -24937,7 +25115,8 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get preciseRef_fidelity => '保真度';
 
   @override
-  String get preciseRef_v4Only => '此功能僅 V4.5 模型支援';
+  String get preciseRef_supportedModels =>
+      '若要使用精準參考，請選擇 V4.5、V5 Curated 或 V5 Full 標準模式。';
 
   @override
   String get preciseRef_typeCharacter => '角色';
@@ -24947,6 +25126,23 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get preciseRef_typeCharacterAndStyle => '角色+風格';
+
+  @override
+  String get preciseRef_typeOutfit => '服裝';
+
+  @override
+  String get preciseRef_preferSameOutfit => '優先同款服裝';
+
+  @override
+  String get preciseRef_outfitUnsupported => '目前的模型不支援服裝參考，生成時會略過。';
+
+  @override
+  String get preciseRef_inpaintUnsupported => '目前的模型在局部重繪時不會傳送精準參考。';
+
+  @override
+  String preciseRef_limitExceeded(int max) {
+    return '精準參考最多 $max 個，請移除或停用多餘的參考。';
+  }
 
   @override
   String get preciseRef_costHint => '使用精準參考會消耗額外點數';
@@ -31506,6 +31702,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get stamina_refillRate => '回充速度';
 
   @override
+  String stamina_refillDayPercent(String percent) {
+    return '每天約 $percent%';
+  }
+
+  @override
   String stamina_refillRateValue(String percent, String count) {
     return '每天約 $percent%\n約 $count 張';
   }
@@ -31531,8 +31732,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String stamina_aboutHours(Object hours) {
-    return '約 $hours 小時';
+  String stamina_aboutMinutes(int minutes) {
+    return '約 $minutes 分鐘';
+  }
+
+  @override
+  String stamina_aboutHoursMinutes(int hours, int minutes) {
+    return '約 $hours 小時 $minutes 分鐘';
   }
 
   @override
@@ -31540,7 +31746,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get stamina_rateNote =>
-      '張數依目前檔位、尺寸、步數與重繪強度下一張圖的 Anlas 價格換算：官方依價格扣減體力，預設的標準檔 832×1216、23 步約每 1% 17 張。回充速度與回滿時間取伺服器目前的速度。';
+      '張數依目前設定下每批首張圖片的 Anlas 價格換算。回充估算優先採用近期實際回復量，觀測資料不足時採用伺服器速度。額外配額不影響回滿時間。';
 
   @override
   String get stamina_rulesTitle => '規則';

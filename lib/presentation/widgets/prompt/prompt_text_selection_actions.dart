@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/utils/localization_extension.dart';
+import '../../../core/utils/prompt_exclusion.dart';
+import 'prompt_exclusion_scope.dart';
 import 'tag_editor_scope.dart';
 
 ContextMenuButtonItem? promptTextSelectionEnabledAction(
@@ -19,4 +21,37 @@ ContextMenuButtonItem? promptTextSelectionEnabledAction(
       session.setTextSelectionEnabled(enable);
     },
   );
+}
+
+List<ContextMenuButtonItem> promptTextExclusionActions(
+  BuildContext context,
+  EditableTextState editable,
+) {
+  if (editable.widget.readOnly) return const [];
+  final span = TagEditorScope.maybeOf(
+    editable.context,
+  )?.textSelectionTags.singleOrNull?.span;
+  final scope = PromptExclusionScope.of(editable.context);
+  if (span == null || scope == null) return const [];
+  final current = scope.resolve(span.start);
+  if (current == null) return const [];
+  final (conflict, role) = current;
+  final l10n = context.l10n;
+  return [
+    ContextMenuButtonItem(
+      label: l10n.promptExclusion_showConflicts,
+      onPressed: () {
+        editable.hideToolbar();
+        showPromptExclusionConflict(editable.context, conflict, role);
+      },
+    ),
+    if (role == PromptExclusionRole.blocked)
+      ContextMenuButtonItem(
+        label: l10n.promptExclusion_prioritize,
+        onPressed: () {
+          editable.hideToolbar();
+          scope.prioritize(span.start);
+        },
+      ),
+  ];
 }

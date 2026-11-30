@@ -90,6 +90,7 @@ class StorageKeys {
       'image_comparison_follow_mouse';
   static const String promptEditorManualHeight = 'prompt_editor_manual_height';
   static const String promptGroupEditorState = 'prompt_group_editor_state_v1';
+  static const String promptExclusionGroups = 'prompt_exclusion_groups_v1';
 
   /// Per-character section state of grouped character prompts; local only,
   /// like [promptGroupEditorState].
@@ -122,6 +123,8 @@ class StorageKeys {
 
   /// 各固定词最近的使用分数（本机记录，不参与云同步）
   static const String fixedTagUsageScores = 'fixed_tag_usage_scores_v1';
+  static const String recentlyDisabledFixedTags =
+      'recently_disabled_fixed_tags';
 
   // Generation Workbench Panel Expansion State Keys (生图工作台面板展开状态)
   static const String advancedOptionsExpanded = 'advanced_options_expanded';

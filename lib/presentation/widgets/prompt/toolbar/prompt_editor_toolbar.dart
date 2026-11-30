@@ -60,6 +60,7 @@ class PromptEditorToolbar extends StatelessWidget {
 
   /// 前置自定义按钮
   final List<Widget>? leadingActions;
+  final Widget? beforeClear;
 
   /// 后置自定义按钮
   final List<Widget>? trailingActions;
@@ -76,6 +77,7 @@ class PromptEditorToolbar extends StatelessWidget {
     this.onClearPressed,
     this.onSettingsPressed,
     this.leadingActions,
+    this.beforeClear,
     this.trailingActions,
   });
 
@@ -117,7 +119,10 @@ class PromptEditorToolbar extends StatelessWidget {
           _buildFullscreenButton(context, theme, isCompact),
 
         // 清空按钮（必要操作，紧凑模式保留）
-        if (showClearButton) _buildClearButton(context, theme, isCompact),
+        if (showClearButton) ...[
+          ?beforeClear,
+          _buildClearButton(context, theme, isCompact),
+        ],
 
         // 设置按钮（次要操作，紧凑模式隐藏）
         if (showSettingsButton) _buildSettingsButton(context, theme, isCompact),

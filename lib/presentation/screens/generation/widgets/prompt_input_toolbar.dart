@@ -21,6 +21,7 @@ import '../../../widgets/prompt/regex_rules_dialog.dart';
 import '../../../widgets/prompt/toolbar/toolbar.dart';
 import '../../../widgets/prompt/uc_preset_selector.dart';
 import 'prompt_clear_all_button.dart';
+import 'prompt_exclusion_button.dart';
 import 'prompt_group_controller.dart';
 import 'prompt_input_controller.dart';
 import 'prompt_editor_mode_switch.dart';
@@ -433,6 +434,11 @@ class PromptInputBottomActions extends ConsumerWidget {
     final nextMode = controller.isGroupedMode
         ? PromptEditorMode.single
         : PromptEditorMode.grouped;
+    final exclusions = PromptExclusionButton(
+      groups: controller.activeGroups,
+      style: buttonStyle,
+      iconSize: PromptFooterStyle.iconSize,
+    );
     return Row(
       key: const ValueKey('generation_prompt_bottom_actions'),
       mainAxisSize: MainAxisSize.min,
@@ -483,14 +489,17 @@ class PromptInputBottomActions extends ConsumerWidget {
           buttonStyle: buttonStyle,
           actionIconSize: PromptFooterStyle.iconSize,
           leadingActions: [
-            if (clearAllInsteadOfRandom)
+            if (clearAllInsteadOfRandom) ...[
+              exclusions,
               PromptClearAllButton(
                 controller: controller,
                 commands: commands,
                 style: buttonStyle,
                 iconSize: PromptFooterStyle.iconSize,
               ),
+            ],
           ],
+          beforeClear: clearAllInsteadOfRandom ? null : exclusions,
           config: PromptEditorToolbarConfig.mainEditor.copyWith(
             showRandomButton: showRandomTools,
             showFullscreenButton: false,

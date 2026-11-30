@@ -1131,6 +1131,25 @@ void main() {
     expect(find.byKey(const ValueKey('tag-action-toolbar')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('deletes multiple touch-selected tags with their separators', (
+    tester,
+  ) async {
+    final source = TextEditingController(text: '{cat, dog}, bird');
+    addTearDown(source.dispose);
+    await pumpEditor(tester, source);
+    await tester.tap(find.byKey(const ValueKey('tag-mode-button')));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('cat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('bird'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tag-selection-delete')));
+    await tester.pumpAndSettle();
+    expect(source.text, '{dog}');
+    expect(find.byKey(const ValueKey('tag-selection-bar')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the weight toolbar cuts selected tags and supports undo', (
     tester,
   ) async {

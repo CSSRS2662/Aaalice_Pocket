@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/services/opus_usage_estimator.dart';
 import '../../../core/utils/localization_extension.dart';
+import '../../../data/models/user/user_subscription.dart';
 import '../../adaptive/adaptive_presenter.dart';
 import '../../adaptive/content_sized_adaptive_form.dart';
 import '../../providers/cost_estimate_provider.dart';
@@ -66,7 +67,7 @@ class OpusStaminaDetails extends ConsumerWidget {
             level.available,
             imageAnlas: imageAnlas,
           );
-    final imagesText = imageAnlas == null && !level.exhausted
+    final imagesText = imageAnlas == null
         ? l10n.stamina_notConsumed
         : l10n.stamina_imagesValue(formatter.format(images));
     final perImageText = imageAnlas == null
@@ -74,8 +75,9 @@ class OpusStaminaDetails extends ConsumerWidget {
         : l10n.stamina_perImageValue(
             _percentText(OpusUsageEstimator.percentPerImage(imageAnlas)),
           );
+    final secondsPerPercent = ref.watch(opusRefillSecondsPerPercentProvider);
     final ratePerDay = OpusUsageEstimator.refillPercentPerDay(
-      usage.timeUntilNextPercent,
+      secondsPerPercent,
     );
     final rateText = level.percent > 100
         ? l10n.stamina_overCap
@@ -83,26 +85,22 @@ class OpusStaminaDetails extends ConsumerWidget {
         ? l10n.stamina_full
         : ratePerDay <= 0
         ? '--'
+        : imageAnlas == null
+        ? l10n.stamina_refillDayPercent(_ratePerDayText(ratePerDay))
         : l10n.stamina_refillRateValue(
             _ratePerDayText(ratePerDay),
             formatter.format(
               OpusUsageEstimator.imagesForPercent(
                 ratePerDay,
-                imageAnlas: imageAnlas ?? OpusUsageEstimator.defaultImageAnlas,
+                imageAnlas: imageAnlas,
               ),
             ),
           );
     final toFull = OpusUsageEstimator.timeToFull(
-      percent: level.percent,
-      secondsPerPercent: usage.timeUntilNextPercent,
+      percent: usage.regularPercent,
+      secondsPerPercent: secondsPerPercent,
     );
-    final fullText = toFull == null
-        ? '--'
-        : toFull == Duration.zero
-        ? l10n.stamina_full
-        : toFull.inDays > 0
-        ? l10n.stamina_aboutDaysHours(toFull.inDays, toFull.inHours % 24)
-        : l10n.stamina_aboutHours(toFull.inHours < 1 ? 1 : toFull.inHours);
+    final fullText = _formatTimeToFull(context, toFull);
     final costText = formatter.format(cost);
     final thisGeneration = consumesStamina
         ? (cost > 0
@@ -126,7 +124,7 @@ class OpusStaminaDetails extends ConsumerWidget {
           spacing: 10,
           children: [
             Text(
-              level.exhausted ? '0%' : '${level.percent.round()}%',
+              '${_regularPercentText(context, level.percent)}%',
               key: const ValueKey('opus-stamina-percent'),
               style: theme.textTheme.displaySmall?.copyWith(
                 fontWeight: FontWeight.w800,
@@ -204,6 +202,24 @@ class OpusStaminaDetails extends ConsumerWidget {
       ],
     );
   }
+}
+
+String _regularPercentText(BuildContext context, double percent) {
+  final display = percent < 100 ? percent.clamp(0, 99.99) : percent;
+  return NumberFormat('0.##', context.l10n.localeName).format(display);
+}
+
+String _formatTimeToFull(BuildContext context, Duration? time) {
+  final l10n = context.l10n;
+  if (time == null) return '--';
+  if (time == Duration.zero) return l10n.stamina_full;
+  final minutes = (time.inSeconds / 60).ceil();
+  if (minutes < 60) return l10n.stamina_aboutMinutes(minutes);
+  if (minutes < 1440) {
+    return l10n.stamina_aboutHoursMinutes(minutes ~/ 60, minutes % 60);
+  }
+  final hours = (minutes / 60).round();
+  return l10n.stamina_aboutDaysHours(hours ~/ 24, hours % 24);
 }
 
 class _DetailRows extends StatelessWidget {

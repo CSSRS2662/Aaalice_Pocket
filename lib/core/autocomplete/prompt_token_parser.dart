@@ -417,6 +417,21 @@ class PromptTokenParser {
               : canonicalTag,
         )
         .join(', ');
+    return applyFragment(
+      text: text,
+      query: query,
+      fragment: tag,
+      autoInsertComma: autoInsertComma,
+    );
+  }
+
+  /// Inserts prompt syntax already written by the author, such as a moved tag.
+  static ({String text, int cursorPosition}) applyFragment({
+    required String text,
+    required CompletionQuery query,
+    required String fragment,
+    required bool autoInsertComma,
+  }) {
     final range = query.replacementRange;
     final before = text.substring(0, range.start);
     var after = text.substring(range.end);
@@ -437,12 +452,12 @@ class PromptTokenParser {
           : text.substring(range.end, negativeBlock.contentRange.end);
       final hasFollowingTag = contentAfter.trimLeft().isNotEmpty;
       final suffix = autoInsertComma || hasFollowingTag ? ', ' : '';
-      final insertion = '$prefix$tag$suffix';
+      final insertion = '$prefix$fragment$suffix';
       final result = '$before$insertion$after';
       return (text: result, cursorPosition: before.length + insertion.length);
     }
 
-    var insertion = tag;
+    var insertion = fragment;
     if (autoInsertComma) {
       final syntaxEnd = negativeBlock == null
           ? after.length

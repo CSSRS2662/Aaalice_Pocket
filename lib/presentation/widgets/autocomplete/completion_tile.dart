@@ -9,7 +9,7 @@ import 'completion_tile_layout.dart';
 /// One candidate as a compact block: the tag on the first line with its
 /// count raised after it, the translation under it like ruby text, and on
 /// that second line the match seal, the written badge and one dot
-/// per source. Tags already written are faded and cannot be inserted; their
+/// per source. Tags already written are faded; their
 /// written badge stays clear.
 class CompletionTile extends StatelessWidget {
   const CompletionTile({
@@ -35,7 +35,7 @@ class CompletionTile extends StatelessWidget {
   /// Popularity or relatedness against the list, 0 to 1; drawn as a thin
   /// bar along the bottom edge. Null draws none.
   final double? heat;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   /// Starts multi-select, or picks the tile while it is on.
   final VoidCallback? onLongPress;
@@ -80,13 +80,13 @@ class CompletionTile extends StatelessWidget {
     final heat = this.heat;
     final picked = this.picked;
     return Semantics(
-      button: !existing,
+      button: onTap != null,
       selected: picked == null ? selected : null,
       checked: picked,
-      enabled: !existing,
+      enabled: onTap != null,
       label: _semanticLabel(context),
-      onTap: existing ? null : onTap,
-      onLongPress: existing ? null : onLongPress,
+      onTap: onTap,
+      onLongPress: onLongPress,
       excludeSemantics: true,
       child: Material(
         color: (picked ?? selected)
@@ -102,8 +102,8 @@ class CompletionTile extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: existing ? null : onTap,
-          onLongPress: existing ? null : onLongPress,
+          onTap: onTap,
+          onLongPress: onLongPress,
           child: Stack(
             children: [
               Positioned.fill(child: body),

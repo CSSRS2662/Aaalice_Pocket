@@ -53,6 +53,8 @@ import 'generation/stream_snapshot_composition.dart';
 import 'image_save_settings_provider.dart';
 import 'prompt_config_provider.dart';
 import 'prompt_group_state_provider.dart';
+import 'prompt_exclusion_provider.dart';
+import '../../data/services/prompt_group/prompt_exclusion_filter.dart';
 import 'quality_preset_provider.dart';
 import 'queue_execution_provider.dart';
 import 'subscription_provider.dart';
@@ -372,9 +374,10 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
       }
       final promptGroupCandidate = ref.read(currentPromptGroupSnapshotProvider);
       final promptGroupSnapshot =
-          promptGroupCandidate?.positivePrompt == effectiveParams.prompt &&
+          promptGroupCandidate?.positivePrompt ==
+                  CharacterSectionStore.join([effectiveParams.prompt]) &&
               promptGroupCandidate?.negativePrompt ==
-                  effectiveParams.negativePrompt
+                  CharacterSectionStore.join([effectiveParams.negativePrompt])
           ? promptGroupCandidate
           : null;
       final issue = NaiResolutionAdapter.validateGenerationResolution(
@@ -418,6 +421,7 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
         panelSent: panelSent,
         focusedOverride: focusedOverride,
         bypassRandomPrompt: bypassRandomPrompt,
+        promptGroups: promptGroupCandidate,
       );
       late final GenerationPreparationResult prepared;
       try {
@@ -444,7 +448,10 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
       _activeRunId = runId;
       _activeFixedTagUsageSnapshot = prepared.fixedTagUsageSnapshot;
       _activePromptGroupSnapshot = PromptGroupSnapshot.withCharacters(
-        promptGroupSnapshot,
+        promptGroupSnapshot?.withSentPrompts(
+          prepared.params.prompt,
+          prepared.params.negativePrompt,
+        ),
         panelSent ? _characterPanelSnapshot(prepared.params) : null,
       );
       _streamPreviews.clear();
@@ -538,6 +545,7 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
   }
 
   GenerationRequestPreparationService _preparationService({
+    PromptGroupSnapshot? promptGroups,
     bool preserveCharacterSnapshot = false,
     bool panelSent = true,
     GenerationFocusedSnapshot? focusedOverride,
@@ -562,6 +570,18 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
             for (final entry in fixedTags.entries)
               if (!claimed.contains(entry.id)) entry,
           ];
+    final exclusionRules = ref.read(promptExclusionProvider);
+    final storage = ref.read(localStorageServiceProvider);
+    String filterCharacter(String id, String text, bool negative) {
+      final entry = CharacterSectionStore.readAll(storage)[id];
+      final sections = entry is Map
+          ? exclusionSectionsFromJson(
+              entry[negative ? 'negativeSections' : 'positiveSections'],
+            )
+          : const <PromptGroupSectionSnapshot>[];
+      return filterPromptExclusions(text, exclusionRules, sections: sections);
+    }
+
     return GenerationRequestPreparationService(
       GenerationPreparationDependencies(
         prompt: GenerationPromptPreparation(
@@ -574,6 +594,49 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
           applyFixedPositiveTags: mainFixedTags.applyToPrompt,
           applyFixedNegativeTags: mainFixedTags.applyToNegativePrompt,
           resolvePresets: _resolvePromptPresets,
+          filterPrompt: exclusionRules.isEmpty
+              ? null
+              : (text, negative, editorSnapshot) => filterPromptExclusions(
+                  text,
+                  exclusionRules,
+                  sections: !editorSnapshot || promptGroups == null
+                      ? const []
+                      : negative
+                      ? promptGroups.negativeSections
+                      : promptGroups.positiveSections,
+                ),
+          filterCarriedCharacters: exclusionRules.isEmpty
+              ? null
+              : (carried) {
+                  if (panelSent) {
+                    final filtered = _convertCharactersToApiFormat(
+                      ref.read(characterPromptNotifierProvider),
+                      filterPrompt: filterCharacter,
+                    );
+                    if (filtered.length == carried.length) {
+                      return [
+                        for (final (i, item) in carried.indexed)
+                          item.copyWith(
+                            prompt: filtered[i].prompt,
+                            negativePrompt: filtered[i].negativePrompt,
+                          ),
+                      ];
+                    }
+                  }
+                  return [
+                    for (final item in carried)
+                      item.copyWith(
+                        prompt: filterPromptExclusions(
+                          item.prompt,
+                          exclusionRules,
+                        ),
+                        negativePrompt: filterPromptExclusions(
+                          item.negativePrompt,
+                          exclusionRules,
+                        ),
+                      ),
+                  ];
+                },
           fixedTagUsageSnapshot: FixedTagUsageSnapshot.capture(
             fixedTags.entries,
             claimedIds: claimed,
@@ -583,7 +646,10 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
           read: (_) {
             ref.read(characterPromptNotifierProvider.notifier).syncFixedTags();
             final config = ref.read(characterPromptNotifierProvider);
-            final characters = _convertCharactersToApiFormat(config);
+            final characters = _convertCharactersToApiFormat(
+              config,
+              filterPrompt: exclusionRules.isEmpty ? null : filterCharacter,
+            );
             return CharacterPreparationSnapshot(
               characters: characters,
               useCoords: characters.isNotEmpty && !config.globalAiChoice,
@@ -923,15 +989,17 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
 
   String _snapshotKey(int runId, int imageNumber) => '$runId:$imageNumber';
 
-  /// 固定词“常用”排序的依据：每张生成的图给随它发送的固定词各记一次。
   void _recordFixedTagUsage(int images) {
-    final usage = _activeFixedTagUsageSnapshot;
-    if (usage == null || images <= 0) return;
-    final ids = usage.entries
-        .map((entry) => entry.fixedTagId)
-        .whereType<String>();
+    if (images <= 0) return;
+    final ids = <String>{
+      for (final entry in _activeFixedTagUsageSnapshot?.entries ?? const [])
+        if (entry.fixedTagId case final String id) id,
+    };
     try {
       ref.read(fixedTagUsageProvider.notifier).record(ids, images: images);
+      ref
+          .read(fixedTagsNotifierProvider.notifier)
+          .recordCompletedGeneration(ids);
     } catch (error, stackTrace) {
       AppLogger.e('Failed to record fixed tag usage', error, stackTrace);
     }
@@ -1400,13 +1468,14 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
   }
 
   List<CharacterPrompt> _convertCharactersToApiFormat(
-    ui_character.CharacterPromptConfig config,
-  ) {
+    ui_character.CharacterPromptConfig config, {
+    String Function(String id, String prompt, bool negative)? filterPrompt,
+  }) {
     return CharacterConversionService(
       aliasResolver: ref
           .read(aliasResolverServiceProvider.notifier)
           .resolveAliases,
-    ).convert(config).characters;
+    ).convert(config, filterPrompt: filterPrompt).characters;
   }
 
   Future<String> generateAndApplyRandomPrompt({

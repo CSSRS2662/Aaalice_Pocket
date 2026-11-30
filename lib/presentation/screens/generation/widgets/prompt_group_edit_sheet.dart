@@ -19,6 +19,7 @@ import '../../../widgets/prompt/unified/unified_prompt_config.dart';
 import '../../../widgets/prompt/unified/unified_prompt_input.dart';
 import 'prompt_completion_exclusions.dart';
 import 'prompt_group_controller.dart';
+import 'prompt_exclusion_editor.dart';
 import 'prompt_group_tag_move.dart';
 import 'prompt_input_models.dart';
 
@@ -364,7 +365,26 @@ class _PromptGroupEditorState extends ConsumerState<_PromptGroupEditor> {
       tags: () => _writtenElsewhere(section),
       otherSections: () => _otherSections(section),
       sectionNumber: widget.groups.indexOf(section.id) + 1,
-      child: _buildField(context, section),
+      movableSections: {
+        for (final (index, other) in widget.groups.sections.indexed)
+          if (other.id != section.id && other.enabled && !other.isFixedTag)
+            index + 1,
+      },
+      takeTagFromSection: (number, tag) {
+        final sections = widget.groups.sections;
+        if (number > sections.length) return null;
+        final source = sections[number - 1];
+        if (source.id == section.id || !source.enabled || source.isFixedTag) {
+          return null;
+        }
+        return takePromptGroupTag(source, tag);
+      },
+      child: PromptExclusionEditor(
+        groups: widget.groups,
+        sectionId: section.id,
+        onPrioritized: widget.callbacks.onChanged,
+        child: _buildField(context, section),
+      ),
     );
   }
 

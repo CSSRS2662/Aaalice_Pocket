@@ -8,6 +8,7 @@ class PromptGroupSectionSnapshot {
     this.collapsed = false,
     this.fixedTagId,
     this.keepInMain = false,
+    this.activation = const {},
   });
 
   final String id;
@@ -22,6 +23,7 @@ class PromptGroupSectionSnapshot {
   /// For a fixed-tag section of a character: the main prompt keeps the tag
   /// too, instead of leaving it to the character.
   final bool keepInMain;
+  final Map<String, List<int>> activation;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -30,6 +32,7 @@ class PromptGroupSectionSnapshot {
     'collapsed': collapsed,
     if (fixedTagId != null) 'fixedTagId': fixedTagId,
     if (keepInMain) 'keepInMain': true,
+    if (activation.isNotEmpty) 'activation': activation,
   };
 
   static PromptGroupSectionSnapshot? fromJson(Object? raw) {
@@ -37,6 +40,7 @@ class PromptGroupSectionSnapshot {
     final text = raw['text'];
     if (text is! String) return null;
     final rawId = raw['id'];
+    final priorities = raw['activation'];
     return PromptGroupSectionSnapshot(
       id: rawId is String && rawId.trim().isNotEmpty ? rawId : '',
       text: text,
@@ -47,6 +51,12 @@ class PromptGroupSectionSnapshot {
         _ => null,
       },
       keepInMain: raw['keepInMain'] == true,
+      activation: {
+        if (priorities is Map)
+          for (final MapEntry(:key, :value) in priorities.entries)
+            if (key is String && value is List)
+              key: value.whereType<int>().toList(),
+      },
     );
   }
 }
@@ -63,6 +73,8 @@ class PromptGroupSnapshot {
     required this.positiveSections,
     required this.negativeSections,
     this.characters,
+    this.sentPositivePrompt,
+    this.sentNegativePrompt,
   });
 
   /// [main]'s sections, or none, with [characters] beside them.
@@ -76,6 +88,8 @@ class PromptGroupSnapshot {
       positiveSections: main?.positiveSections ?? const [],
       negativeSections: main?.negativeSections ?? const [],
       characters: characters,
+      sentPositivePrompt: main?.sentPositivePrompt,
+      sentNegativePrompt: main?.sentNegativePrompt,
     );
   }
 
@@ -86,6 +100,18 @@ class PromptGroupSnapshot {
   final List<PromptGroupSectionSnapshot> positiveSections;
   final List<PromptGroupSectionSnapshot> negativeSections;
   final CharacterPanelSnapshot? characters;
+  final String? sentPositivePrompt;
+  final String? sentNegativePrompt;
+
+  PromptGroupSnapshot withSentPrompts(String positive, String negative) =>
+      PromptGroupSnapshot(
+        groupedMode: groupedMode,
+        positiveSections: positiveSections,
+        negativeSections: negativeSections,
+        characters: characters,
+        sentPositivePrompt: positive,
+        sentNegativePrompt: negative,
+      );
 
   bool get hasPromptSections =>
       positiveSections.isNotEmpty || negativeSections.isNotEmpty;
@@ -105,6 +131,8 @@ class PromptGroupSnapshot {
       for (final section in negativeSections) section.toJson(),
     ],
     if (characters case final characters?) 'characters': characters.toJson(),
+    if (sentPositivePrompt case final prompt?) 'sentPositivePrompt': prompt,
+    if (sentNegativePrompt case final prompt?) 'sentNegativePrompt': prompt,
   };
 
   static PromptGroupSnapshot? fromJson(Object? raw) {
@@ -131,6 +159,12 @@ class PromptGroupSnapshot {
           ? _fallbackSections(raw['negativePrompt'])
           : negative,
       characters: characters,
+      sentPositivePrompt: raw['sentPositivePrompt'] is String
+          ? raw['sentPositivePrompt'] as String
+          : null,
+      sentNegativePrompt: raw['sentNegativePrompt'] is String
+          ? raw['sentNegativePrompt'] as String
+          : null,
     );
   }
 

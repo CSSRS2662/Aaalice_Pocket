@@ -29,5 +29,23 @@
     "dist/providers/data/qwen-token-plan-individual.json": "0fb7cf64faf39d1a3b0a884210a86c87084b805eda15644f5f39293287b959dd",
     "dist/providers/data/qwen-token-plan.json": "eff10620cb577142de4ec02698d5961a71fda2fe4f6ae7ea9432bad9d6844176",
     "dist/providers/data/xai.json": "879c49b78b663a52a220ac4ee013e726b10c4f50aaa03bc58ee53a4b54c76928"
+  },
+  "additions": {
+    "version": "1.6.0",
+    "files": {
+      "package.json": "d5c0803c4fbabe9559ce471a5adb0a6bc26ebae2e2391130f1de9fc7e97eec48",
+      "dist/providers/data/openai.json": "5f10dc275b50b6bcefa065281620ffc1134c2cc12388f68e7620530b7bbad021",
+      "dist/providers/data/openai-codex.json": "3508571266bc2f2bc325d56340102c50313e9ed6c8ec427662e8fd491fb701df"
+    },
+    "models": {
+      "openai": [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol"
+      ],
+      "openai-codex": [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol"
+      ]
+    }
   }
 }

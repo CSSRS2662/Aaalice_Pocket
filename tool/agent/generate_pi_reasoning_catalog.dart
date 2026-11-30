@@ -55,8 +55,37 @@ void main(List<String> arguments) {
     File('tool/agent/pi_reasoning_source_lock.json'),
   );
   _validateSourceLock(root, package, sourceLock);
+  final additionsPath = _option(arguments, '--pi-ai-additions-root');
+  if (additionsPath == null) {
+    stderr.writeln('Pass --pi-ai-additions-root <path> for the added models.');
+    exitCode = 2;
+    return;
+  }
+  final additionsRoot = Directory(additionsPath);
+  final additionsLock = sourceLock['additions'] as Map<String, dynamic>;
+  final additionsPackage = _jsonObject(File('$additionsPath/package.json'));
+  _validateSourceLock(additionsRoot, additionsPackage, additionsLock);
+
+  final additionsByProvider = <String, List<Map<String, dynamic>>>{};
+  final modelIds = additionsLock['models'] as Map<String, dynamic>;
+  for (final entry in modelIds.entries) {
+    final models = {
+      for (final model in _reasoningModels(additionsRoot, entry.key))
+        model['id'] as String: model,
+    };
+    additionsByProvider[entry.key] = [
+      for (final id in (entry.value as List).cast<String>())
+        models[id] ?? (throw StateError('Missing ${entry.key} model: $id')),
+    ];
+  }
+
   final output = _formatGeneratedCatalog(
-    _generate(root, package['version'] as String),
+    _generate(
+      root,
+      package['version'] as String,
+      additionsByProvider: additionsByProvider,
+      additionsVersion: additionsPackage['version'] as String,
+    ),
   );
   final target = File(
     'lib/presentation/prompt_assistant/models/pi_reasoning_model_catalog.dart',
@@ -123,9 +152,31 @@ String _formatGeneratedCatalog(String source) {
   }
 }
 
-String _generate(Directory root, String version) {
+Iterable<Map<String, dynamic>> _reasoningModels(
+  Directory root,
+  String provider,
+) sync* {
+  final data = _jsonObject(
+    File('${root.path}/dist/providers/data/$provider.json'),
+  );
+  for (final apiModels in data.values) {
+    for (final model in (apiModels as Map<String, dynamic>).values) {
+      if ((model as Map<String, dynamic>)['reasoning'] == true) yield model;
+    }
+  }
+}
+
+String _generate(
+  Directory root,
+  String version, {
+  required Map<String, List<Map<String, dynamic>>> additionsByProvider,
+  required String additionsVersion,
+}) {
   final output = StringBuffer()
     ..writeln('// GENERATED from @earendil-works/pi-ai $version.')
+    ..writeln(
+      '// Additional models from @earendil-works/pi-ai $additionsVersion.',
+    )
     ..writeln(
       '// Source: dist/providers/data/*.json and dist/models.js. Do not edit by hand.',
     )
@@ -140,18 +191,12 @@ String _generate(Directory root, String version) {
     );
 
   for (final provider in _providers) {
-    final data = _jsonObject(
-      File('${root.path}/dist/providers/data/$provider.json'),
-    );
     final models =
-        <Map<String, dynamic>>[
-          for (final apiModels in data.values)
-            for (final model in (apiModels as Map<String, dynamic>).values)
-              if ((model as Map<String, dynamic>)['reasoning'] == true) model,
-        ]..sort(
-          (left, right) =>
-              (left['id'] as String).compareTo(right['id'] as String),
-        );
+        [..._reasoningModels(root, provider), ...?additionsByProvider[provider]]
+          ..sort(
+            (left, right) =>
+                (left['id'] as String).compareTo(right['id'] as String),
+          );
 
     output.writeln("  ${_quote(provider)}: {");
     for (final model in models) {

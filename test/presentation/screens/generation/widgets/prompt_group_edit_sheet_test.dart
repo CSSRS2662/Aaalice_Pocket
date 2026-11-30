@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nai_launcher/core/constants/storage_keys.dart';
 import 'package:nai_launcher/core/storage/local_storage_service.dart';
+import 'package:nai_launcher/core/utils/prompt_exclusion.dart';
 import 'package:nai_launcher/l10n/app_localizations.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_group_controller.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_group_edit_sheet.dart';
 import 'package:nai_launcher/presentation/widgets/prompt/tag_editor_view.dart';
+import 'package:nai_launcher/presentation/widgets/prompt/prompt_exclusion_scope.dart';
 
 import '../../../../helpers/memory_local_storage.dart';
 
@@ -23,6 +26,7 @@ Future<(PromptGroupCollection, _Calls)> _openSheet(
   String sectionId = 's1',
   bool autocomplete = true,
   bool canAdd = true,
+  String? exclusionConfig,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -39,9 +43,9 @@ Future<(PromptGroupCollection, _Calls)> _openSheet(
     ProviderScope(
       overrides: [
         localStorageServiceProvider.overrideWith(
-          (ref) =>
-              MemoryLocalStorage()
-                ..values[StorageKeys.enableAutocomplete] = autocomplete,
+          (ref) => MemoryLocalStorage()
+            ..values[StorageKeys.enableAutocomplete] = autocomplete
+            ..values[StorageKeys.promptExclusionGroups] = exclusionConfig,
         ),
       ],
       child: MaterialApp(
@@ -97,13 +101,45 @@ bool _clipped(WidgetTester tester, Finder text) =>
     tester.renderObject<RenderParagraph>(text).didExceedMaxLines;
 
 void main() {
+  testWidgets('tag menu lets the blocked tag take priority', (tester) async {
+    final (groups, _) = await _openSheet(
+      tester,
+      sectionId: 's0',
+      autocomplete: false,
+      exclusionConfig: '[{"name":"test","tags":["snow","uniform"]}]',
+    );
+    await tester.tap(find.byKey(const ValueKey('tag-mode-button')));
+    await tester.pumpAndSettle();
+    final tag = find.text('snow');
+    final scheme = Theme.of(tester.element(tag)).colorScheme;
+    expect(
+      tester.widget<Text>(tag).style?.color,
+      promptExclusionColor(scheme, PromptExclusionRole.blocked),
+    );
+
+    await tester.tap(
+      tag,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('查看互斥冲突'), findsOneWidget);
+    await tester.tap(find.text('优先生效'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(tag).style?.color,
+      promptExclusionColor(scheme, PromptExclusionRole.winner),
+    );
+    expect(groups.sectionById('s0')!.controller.text, 'snow, winter');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'multi-selected tags move to a disabled section after cancellation',
     (tester) async {
       final (groups, _) = await _openSheet(tester, autocomplete: false);
-      await tester.tap(
-        find.byKey(const ValueKey('tag-mode-button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('tag-mode-button')));
       await tester.pumpAndSettle();
       await tester.longPress(find.text('uniform'));
       await tester.pumpAndSettle();

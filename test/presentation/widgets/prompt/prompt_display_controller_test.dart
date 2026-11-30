@@ -9,6 +9,32 @@ import 'package:nai_launcher/presentation/widgets/prompt/nai_syntax_controller.d
 import 'package:nai_launcher/presentation/widgets/prompt/tag_mode_prompt_field.dart';
 
 void main() {
+  test(
+    'whole-tag deletions remove their comma and leave partial edits alone',
+    () {
+      for (final (raw, selected, expected) in [
+        ('cat, long hair, bird', 'long hair', 'cat, bird'),
+        ('cat, long hair, bird', 'long', 'cat,  hair, bird'),
+        ('cat, dog', 'dog', 'cat'),
+        ('cat, dog, ', 'dog', 'cat'),
+        ('dog, ', 'dog', ''),
+        ('cat, /*disabled:dog*/, bird', 'dog', 'cat, bird'),
+        ('1.3::dog, bird::, cat', '1.3::dog, bird::', 'cat'),
+      ]) {
+        final source = NaiSyntaxController(text: raw);
+        final editor = source.displayController;
+        final start = editor.text.indexOf(selected);
+        editor.selection = TextSelection(
+          baseOffset: start,
+          extentOffset: start + selected.length,
+        );
+        editor.deleteSelection();
+        expect(source.text, expected, reason: raw);
+        source.dispose();
+      }
+    },
+  );
+
   for (final readOnly in [false, true]) {
     testWidgets('standalone native menu respects readOnly=$readOnly', (
       tester,
@@ -184,7 +210,7 @@ void main() {
       text: 'cat, , bird',
       selection: TextSelection.collapsed(offset: 5),
     );
-    expect(source.text, 'cat, , bird');
+    expect(source.text, 'cat, bird');
   });
 
   test('cross-boundary replacement keeps only surviving disabled content', () {
@@ -280,7 +306,7 @@ void main() {
       extentOffset: 8,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
-    expect(source.text, 'cat, , bird');
+    expect(source.text, 'cat, bird');
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);

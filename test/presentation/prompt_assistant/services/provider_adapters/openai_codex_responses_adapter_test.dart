@@ -157,7 +157,7 @@ void main() {
       request: PromptAssistantRequest(
         sessionId: 'assistant',
         provider: _provider,
-        model: 'gpt-5.5',
+        model: 'gpt-6.2-sol',
         systemPrompt: 'Translate.',
         userParts: [
           const PromptAssistantTextPart('猫'),
@@ -179,6 +179,7 @@ void main() {
       const Duration(minutes: 15),
     );
     final body = http.requests.single.data! as Map<String, dynamic>;
+    expect(body['model'], 'gpt-6.2-sol');
     expect(body['text'], {
       'verbosity': 'low',
       'format': {'type': 'json_object'},
@@ -200,7 +201,14 @@ void main() {
     );
     expect(
       models,
-      containsAll(['gpt-5.5', 'gpt-5.6-sol', 'gpt-6-sol', 'gpt-6.1-sol']),
+      containsAll([
+        'gpt-5.5',
+        'gpt-5.6-sol',
+        'gpt-6-sol',
+        'gpt-6.1-sol',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+      ]),
     );
   });
 }

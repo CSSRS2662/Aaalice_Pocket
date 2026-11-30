@@ -36,8 +36,21 @@ import 'package:nai_launcher/presentation/widgets/common/thumbnail_display.dart'
 import 'package:nai_launcher/presentation/widgets/common/translated_tag_text.dart';
 import 'package:nai_launcher/presentation/widgets/prompt/fixed_tag_edit_dialog.dart';
 import 'package:nai_launcher/presentation/widgets/prompt/fixed_tag_chip.dart';
+import 'package:nai_launcher/presentation/widgets/prompt/fixed_tag_recent_sliver.dart';
 import 'package:nai_launcher/presentation/widgets/prompt/fixed_tags_button.dart';
 import 'package:nai_launcher/presentation/widgets/prompt/fixed_tags_dialog.dart';
+
+Finder _managedTag(String name) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) => widget is FixedTagChip && !widget.recent,
+  ),
+  matching: find.text(name),
+);
+
+Finder _sidebarTag(String name) => find.descendant(
+  of: find.byType(SidebarEntryTile),
+  matching: find.text(name),
+);
 
 void main() {
   late Directory hiveDir;
@@ -110,7 +123,99 @@ void main() {
       isTrue,
     );
     expect(chipEnabled(), isTrue);
+    final recent = find.byKey(ValueKey('fixed-tag-recent-${entry.id}'));
+    expect(find.text('最近启用'), findsOneWidget);
+    expect(recent, findsOneWidget);
+    expect(tester.getTopLeft(recent).dy, lessThan(tester.getTopLeft(chip).dy));
+
+    await tester.tap(recent);
+    await tester.pumpAndSettle();
+    expect(chipEnabled(), isFalse);
+    expect(recent, findsOneWidget);
+
+    final notifier = container.read(fixedTagsNotifierProvider.notifier);
+    for (var i = 0; i < 2; i++) {
+      notifier.recordCompletedGeneration({});
+      await tester.pumpAndSettle();
+      expect(recent, findsOneWidget);
+    }
+    notifier.recordCompletedGeneration({});
+    await tester.pumpAndSettle();
+    expect(recent, findsNothing);
+    expect(chip, findsOneWidget);
   });
+
+  for (final width in [390.0, 1600.0]) {
+    testWidgets(
+      'recently enabled tags share the main three-column grid at $width',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 850);
+        addTearDown(tester.view.reset);
+        final storage = _SidebarTestStorage(
+          fixedEntries: [
+            for (var i = 0; i < 4; i++)
+              FixedTagEntry.create(
+                name: 'Tag $i',
+                content: 'tag',
+                enabled: true,
+              ),
+          ],
+          categories: const [],
+          libraryEntries: const [],
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              localStorageServiceProvider.overrideWith((ref) => storage),
+            ],
+            child: const MaterialApp(
+              locale: Locale('zh'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(body: FixedTagsDialog()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final section = find.byType(FixedTagRecentSliver);
+        final recent = find.descendant(
+          of: section,
+          matching: find.byType(FixedTagChip),
+        );
+        final main = find.byWidgetPredicate(
+          (widget) => widget is FixedTagChip && !widget.recent,
+        );
+        expect(recent, findsNWidgets(4));
+        expect(
+          find.descendant(of: section, matching: find.byType(Scrollable)),
+          findsNothing,
+        );
+        for (var i = 0; i < 3; i++) {
+          expect(
+            tester.getTopLeft(recent.at(i)).dx,
+            tester.getTopLeft(main.at(i)).dx,
+          );
+          expect(
+            tester.getTopLeft(recent.at(i)).dy,
+            tester.getTopLeft(recent.first).dy,
+          );
+          expect(tester.getSize(recent.at(i)), tester.getSize(main.at(i)));
+        }
+        expect(
+          tester.getTopLeft(recent.at(3)).dx,
+          tester.getTopLeft(recent.first).dx,
+        );
+        expect(
+          tester.getTopLeft(recent.at(3)).dy,
+          greaterThan(tester.getTopLeft(recent.first).dy),
+        );
+        expect(recent.at(3).hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final width in [320.0, 600.0, 840.0, 1180.0, 1600.0]) {
     for (final scale in [1.0, 3.0]) {
@@ -175,7 +280,7 @@ void main() {
           }
 
           await toggleEnabledOnly();
-          expect(find.text('positive-true'), findsOneWidget);
+          expect(_managedTag('positive-true'), findsOneWidget);
           expect(find.text('positive-false'), findsNothing);
           final negativeTab = find.byKey(
             const ValueKey('fixed-tags-mobile-tab-negative'),
@@ -184,7 +289,7 @@ void main() {
             await tester.tap(negativeTab);
             await tester.pumpAndSettle();
           }
-          expect(find.text('negative-true'), findsOneWidget);
+          expect(_managedTag('negative-true'), findsOneWidget);
           expect(find.text('negative-false'), findsNothing);
           await toggleEnabledOnly();
           await tester.scrollUntilVisible(
@@ -423,21 +528,25 @@ void main() {
     expect(find.byType(ReorderableListView), findsNothing);
     expect(find.byType(AgentResourceDragSource), findsNothing);
 
-    await tester.longPress(find.text('mobile fixed tag 0'));
+    final grid = find.descendant(
+      of: find.byKey(const ValueKey('fixed-tags-grid-positive')),
+      matching: find.byType(Scrollable),
+    );
+    final firstTag = _managedTag('mobile fixed tag 0');
+    await tester.scrollUntilVisible(firstTag, 200, scrollable: grid);
+    await tester.pumpAndSettle();
+    await tester.longPress(firstTag);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('fixed-tag-details')), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('fixed-tag-details')), findsNothing);
 
-    final grid = find.descendant(
-      of: find.byKey(const ValueKey('fixed-tags-grid-positive')),
-      matching: find.byType(Scrollable),
-    );
-    final position = tester.state<ScrollableState>(grid.first).position;
-    await tester.drag(find.text('mobile fixed tag 0'), const Offset(0, -240));
+    final position = tester.state<ScrollableState>(grid).position;
+    final beforeDrag = position.pixels;
+    await tester.drag(firstTag, const Offset(0, -240));
     await tester.pumpAndSettle();
-    expect(position.pixels, greaterThan(0));
+    expect(position.pixels, greaterThan(beforeDrag));
     position.jumpTo(0);
     await tester.pumpAndSettle();
 
@@ -1000,11 +1109,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text(positive.name), findsOneWidget);
+    expect(_managedTag(positive.name), findsOneWidget);
     expect(find.text(positive.content), findsNothing);
     expect(tester.takeException(), isNull);
 
-    await tester.longPress(find.text(positive.name));
+    await tester.longPress(_managedTag(positive.name));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('fixed-tag-details')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('fixed-tag-details-links')));
@@ -1027,7 +1136,10 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(
-      find.byKey(ValueKey('fixed-tag-link-mark-${positive.id}')),
+      find.descendant(
+        of: find.byKey(ValueKey('fixed-tag-entry-${positive.id}')),
+        matching: find.byKey(ValueKey('fixed-tag-link-mark-${positive.id}')),
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -1206,7 +1318,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('artist enabled'), findsOneWidget);
+    expect(_sidebarTag('artist enabled'), findsOneWidget);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(FixedTagsSidebar)),
     );
@@ -1594,16 +1706,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('蜀山'), findsOneWidget);
+      expect(_sidebarTag('蜀山'), findsOneWidget);
       expect(find.text('未启用正向'), findsOneWidget);
-      expect(find.text('大G-负面'), findsOneWidget);
+      expect(_sidebarTag('大G-负面'), findsOneWidget);
       expect(find.text('未启用负向'), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('fixed-tags-positive-enabled-only')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('蜀山'), findsOneWidget);
+      expect(_sidebarTag('蜀山'), findsOneWidget);
       expect(find.text('未启用正向'), findsNothing);
       expect(find.text('未启用负向'), findsOneWidget);
 
@@ -1611,7 +1723,7 @@ void main() {
         find.byKey(const ValueKey('fixed-tags-negative-enabled-only')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('大G-负面'), findsOneWidget);
+      expect(_sidebarTag('大G-负面'), findsOneWidget);
       expect(find.text('未启用负向'), findsNothing);
 
       await tester.tap(
@@ -2240,7 +2352,14 @@ void main() {
     );
     expect(container.read(fixedTagsNotifierProvider).links, hasLength(1));
 
-    final start = tester.getCenter(find.byIcon(Icons.link_rounded).first);
+    final start = tester.getCenter(
+      find
+          .descendant(
+            of: find.byType(SidebarEntryTile),
+            matching: find.byIcon(Icons.link_rounded),
+          )
+          .first,
+    );
     final negativeTile = find.ancestor(
       of: find.text('negative'),
       matching: find.byType(SidebarEntryTile),
@@ -3364,15 +3483,15 @@ void main() {
     expect(find.descendant(of: none, matching: find.text('未分组')), findsOne);
     expect(
       tester.getTopLeft(clothes).dy,
-      lessThan(tester.getTopLeft(find.text('categorized tag')).dy),
+      lessThan(tester.getTopLeft(_managedTag('categorized tag')).dy),
     );
     expect(
-      tester.getTopLeft(find.text('categorized tag')).dy,
+      tester.getTopLeft(_managedTag('categorized tag')).dy,
       lessThan(tester.getTopLeft(none).dy),
     );
     expect(
       tester.getTopLeft(none).dy,
-      lessThan(tester.getTopLeft(find.text('loose tag')).dy),
+      lessThan(tester.getTopLeft(_managedTag('loose tag')).dy),
     );
     expect(tester.takeException(), isNull);
   });

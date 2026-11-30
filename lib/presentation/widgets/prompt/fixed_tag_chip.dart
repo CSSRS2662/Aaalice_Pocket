@@ -7,6 +7,7 @@ import '../../../core/utils/localization_extension.dart';
 import '../../../data/models/fixed_tag/fixed_tag_entry.dart';
 import '../../adaptive/interaction_policy.dart';
 import '../../themes/core/layered_surface_style.dart';
+import '../common/grid_column_count.dart';
 
 /// One fixed tag in the management grid: its name, and under it what sets it
 /// apart (suffix position, weight, links).
@@ -21,6 +22,7 @@ class FixedTagChip extends StatefulWidget {
     required this.onToggle,
     required this.onShowDetails,
     this.linkCount = 0,
+    this.recent = false,
   });
 
   final FixedTagEntry entry;
@@ -29,6 +31,31 @@ class FixedTagChip extends StatefulWidget {
 
   /// Linked tags switch together, so the chip marks that a tap affects more.
   final int linkCount;
+  final bool recent;
+
+  static const gridPadding = 12.0;
+
+  static SliverGridDelegate gridDelegateFor(
+    BuildContext context,
+    double width,
+  ) {
+    const spacing = 8.0;
+    const maxColumns = 3;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textScale = (textScaler.scale(14) / 14).clamp(1.0, 3.0);
+    final columns = GridColumnCount.resolve(
+      width: width,
+      preferred: maxColumns,
+      spacing: spacing,
+      minCellWidth: 92 * textScale,
+    );
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: math.min(columns, maxColumns),
+      mainAxisExtent: extentFor(context, textScaler: textScaler),
+      mainAxisSpacing: spacing,
+      crossAxisSpacing: spacing,
+    );
+  }
 
   /// The height that fits a name and a line of markers at [textScaler].
   static double extentFor(
@@ -86,7 +113,9 @@ class _FixedTagChipState extends State<FixedTagChip> {
         color: Colors.transparent,
         borderRadius: radius,
         child: InkWell(
-          key: ValueKey('fixed-tag-entry-${entry.id}'),
+          key: ValueKey(
+            '${widget.recent ? 'fixed-tag-recent' : 'fixed-tag-entry'}-${entry.id}',
+          ),
           borderRadius: radius,
           mouseCursor: SystemMouseCursors.click,
           hoverColor: Colors.transparent,

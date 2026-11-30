@@ -1,9 +1,40 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/autocomplete/prompt_token_parser.dart';
 import '../../../../core/utils/localization_extension.dart';
 import '../../../adaptive/adaptive_presenter.dart';
 import '../../../widgets/prompt/tag_editor_session.dart';
 import 'prompt_group_controller.dart';
+
+String? takePromptGroupTag(PromptGroupSection section, String tag) {
+  final session = TagEditorSession(section.controller);
+  try {
+    if (!session.structureComplete) return null;
+    for (final leaf in session.leaves) {
+      final span = leaf.span;
+      if (span.disabled ||
+          PromptTokenParser.contextTags(
+                text: span.label,
+                cursorPosition: span.label.length,
+                max: 2,
+              ).singleOrNull !=
+              tag) {
+        continue;
+      }
+      session.setSelection([leaf.id]);
+      final fragment = session.copySelection();
+      if (session.leaves.length == 1) {
+        section.controller.clear();
+      } else {
+        session.deleteSelected();
+      }
+      return fragment;
+    }
+    return null;
+  } finally {
+    session.dispose();
+  }
+}
 
 Future<void> movePromptGroupTags(
   BuildContext context, {

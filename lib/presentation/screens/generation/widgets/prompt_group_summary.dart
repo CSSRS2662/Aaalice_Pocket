@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/utils/prompt_edit_document.dart';
+import '../../../../core/utils/prompt_exclusion.dart';
+import '../../../widgets/prompt/prompt_exclusion_scope.dart';
 
 /// Two-line preview of a prompt section: whole tags only, then `+N` for the
 /// tags that did not fit instead of an ellipsis.
@@ -10,6 +12,8 @@ class PromptGroupSummary extends StatelessWidget {
     required this.text,
     required this.style,
     required this.emptyLabel,
+    this.roleAt,
+    this.lineLimit = maxLines,
   });
 
   static const int maxLines = 2;
@@ -17,6 +21,8 @@ class PromptGroupSummary extends StatelessWidget {
   final String text;
   final TextStyle style;
   final String emptyLabel;
+  final PromptExclusionRole? Function(int offset)? roleAt;
+  final int lineLimit;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +32,7 @@ class PromptGroupSummary extends StatelessWidget {
       return Text(
         emptyLabel,
         style: style.copyWith(color: colors.onSurfaceVariant),
-        maxLines: maxLines,
+        maxLines: lineLimit,
         overflow: TextOverflow.ellipsis,
       );
     }
@@ -34,18 +40,24 @@ class PromptGroupSummary extends StatelessWidget {
       builder: (context, constraints) {
         final textScaler = MediaQuery.textScalerOf(context);
         final direction = Directionality.of(context);
-        TextSpan build(int shown) =>
-            summarySpan(items, shown, style: style, colors: colors);
+        TextSpan build(int shown) => summarySpan(
+          items,
+          shown,
+          style: style,
+          colors: colors,
+          roleAt: roleAt,
+        );
         final shown = fitShownCount(
           itemCount: items.length,
           build: build,
           maxWidth: constraints.maxWidth,
           textScaler: textScaler,
           textDirection: direction,
+          lineLimit: lineLimit,
         );
         return Text.rich(
           build(shown),
-          maxLines: maxLines,
+          maxLines: lineLimit,
           overflow: TextOverflow.clip,
         );
       },
@@ -61,11 +73,12 @@ class PromptGroupSummary extends StatelessWidget {
     required double maxWidth,
     required TextScaler textScaler,
     required TextDirection textDirection,
+    int lineLimit = maxLines,
   }) {
     bool fits(int shown) {
       final painter = TextPainter(
         text: build(shown),
-        maxLines: maxLines,
+        maxLines: lineLimit,
         textScaler: textScaler,
         textDirection: textDirection,
       )..layout(maxWidth: maxWidth);
@@ -95,28 +108,54 @@ class PromptGroupSummary extends StatelessWidget {
     int shown, {
     required TextStyle style,
     required ColorScheme colors,
+    PromptExclusionRole? Function(int offset)? roleAt,
   }) {
     final dim = TextStyle(color: colors.onSurfaceVariant);
     final children = <InlineSpan>[];
     for (var index = 0; index < shown && index < items.length; index++) {
       if (index > 0) children.add(const TextSpan(text: ', '));
       final item = items[index];
-      if (item.disabled) {
-        children.add(
-          TextSpan(
-            text: item.text,
-            style: dim.copyWith(decoration: TextDecoration.lineThrough),
-          ),
-        );
-      } else if (item.prefix.isNotEmpty || item.suffix.isNotEmpty) {
-        children.addAll([
-          TextSpan(text: item.prefix, style: dim),
-          TextSpan(text: item.label),
-          TextSpan(text: item.suffix, style: dim),
-        ]);
-      } else {
-        children.add(TextSpan(text: item.raw));
+      void append(PromptEditSpan item) {
+        final role = roleAt?.call(item.start);
+        final color = promptExclusionColor(colors, role);
+        final labelStyle = color == null ? null : TextStyle(color: color);
+        if (item.disabled) {
+          children.add(
+            TextSpan(
+              text: item.text,
+              style: dim.copyWith(decoration: TextDecoration.lineThrough),
+            ),
+          );
+        } else if (item.children.isNotEmpty && roleAt != null) {
+          var cursor = item.start;
+          for (final child in item.children) {
+            children.add(
+              TextSpan(
+                text: item.raw.substring(
+                  cursor - item.start,
+                  child.start - item.start,
+                ),
+                style: dim,
+              ),
+            );
+            append(child);
+            cursor = child.end;
+          }
+          children.add(
+            TextSpan(text: item.raw.substring(cursor - item.start), style: dim),
+          );
+        } else if (item.prefix.isNotEmpty || item.suffix.isNotEmpty) {
+          children.addAll([
+            TextSpan(text: item.prefix, style: dim),
+            TextSpan(text: item.label, style: labelStyle),
+            TextSpan(text: item.suffix, style: dim),
+          ]);
+        } else {
+          children.add(TextSpan(text: item.raw, style: labelStyle));
+        }
       }
+
+      append(item);
     }
     final hidden = hiddenTagCount(items, shown);
     if (hidden > 0) {

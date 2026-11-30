@@ -14,6 +14,7 @@ import 'prompt_group_controller.dart';
 import 'prompt_group_edit_sheet.dart';
 import 'prompt_group_fixed_tags.dart';
 import 'prompt_group_grid.dart';
+import '../../../providers/prompt_exclusion_provider.dart';
 import 'prompt_group_undo_bar.dart';
 import 'prompt_input_controller.dart';
 import 'prompt_input_models.dart';
@@ -161,6 +162,7 @@ class _PromptGroupBoardState extends ConsumerState<PromptGroupBoard> {
     final grid = PromptGroupGrid(
       key: widget.gridKey,
       groups: groups,
+      exclusionRules: ref.watch(promptExclusionProvider),
       onOpen: (id) => _open(groups, id, negative),
       onShowActions: (id) => _showActions(groups, id, negative),
       onToggleEnabled: (id) => _toggle(groups, id, negative),

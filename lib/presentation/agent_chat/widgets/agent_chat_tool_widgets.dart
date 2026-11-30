@@ -61,6 +61,9 @@ String agentToolLabel(BuildContext context, String toolName) {
     'set_positive_prompt' => l10n.agentChat_toolSetPositivePrompt,
     'set_negative_prompt' => l10n.agentChat_toolSetNegativePrompt,
     'edit_prompt_sections' => l10n.agentChat_toolEditPromptSections,
+    'list_prompt_exclusion_groups' => l10n.agentChat_toolListExclusions,
+    'create_prompt_exclusion_group' => l10n.agentChat_toolCreateExclusion,
+    'edit_prompt_exclusion_group' => l10n.agentChat_toolEditExclusion,
     'remove_prompt_section' => l10n.agentChat_toolRemovePromptSection,
     'add_character' => l10n.agentChat_toolAddCharacter,
     'update_character' => l10n.agentChat_toolUpdateCharacter,
@@ -126,6 +129,9 @@ IconData agentToolIcon(String toolName) => switch (toolName) {
   'set_negative_prompt' ||
   'edit_prompt_sections' ||
   'remove_prompt_section' => Icons.edit_note_outlined,
+  'list_prompt_exclusion_groups' ||
+  'create_prompt_exclusion_group' ||
+  'edit_prompt_exclusion_group' => Icons.rule_rounded,
   'add_character' ||
   'update_character' ||
   'remove_character' => Icons.manage_accounts_outlined,

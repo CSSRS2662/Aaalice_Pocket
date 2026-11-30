@@ -3,25 +3,36 @@ import 'package:nai_launcher/core/services/opus_usage_estimator.dart';
 
 void main() {
   group('OpusUsageEstimator', () {
-    test('at the default price it counts what the website shows', () {
-      // The website: round(17.3 × percent), for the default 26-Anlas image.
-      for (final percent in const [1.0, 11.0, 37.5, 86.0, 100.0]) {
+    test(
+      'uses the default 17.3 images per percent and counts whole images',
+      () {
+        for (final percent in const [1.0, 11.0, 37.5, 86.0, 100.0]) {
+          expect(
+            OpusUsageEstimator.imagesForPercent(
+              percent,
+              imageAnlas: OpusUsageEstimator.defaultImageAnlas,
+            ),
+            (17.3 * percent).floor(),
+            reason: '$percent%',
+          );
+        }
+        expect(OpusUsageEstimator.imagesForPercent(100, imageAnlas: 26), 1730);
+        final oneImage = OpusUsageEstimator.percentPerImage(26);
         expect(
-          OpusUsageEstimator.imagesForPercent(
-            percent,
-            imageAnlas: OpusUsageEstimator.defaultImageAnlas,
-          ),
-          (17.3 * percent).round(),
-          reason: '$percent%',
+          OpusUsageEstimator.imagesForPercent(oneImage * .75, imageAnlas: 26),
+          0,
         );
-      }
-      expect(OpusUsageEstimator.imagesForPercent(100, imageAnlas: 26), 1730);
-    });
+        expect(
+          OpusUsageEstimator.imagesForPercent(oneImage, imageAnlas: 26),
+          1,
+        );
+      },
+    );
 
     test('cheaper images fit more, dearer ones fewer', () {
       // Medium effort at 832×1216 is 17 Anlas, 28 standard steps 30,
       // 512×768 at 23 steps 11.
-      expect(OpusUsageEstimator.imagesForPercent(100, imageAnlas: 17), 2646);
+      expect(OpusUsageEstimator.imagesForPercent(100, imageAnlas: 17), 2645);
       expect(OpusUsageEstimator.imagesForPercent(100, imageAnlas: 30), 1499);
       expect(OpusUsageEstimator.imagesForPercent(100, imageAnlas: 11), 4089);
       expect(OpusUsageEstimator.percentPerImage(26), closeTo(1 / 17.3, 1e-9));
@@ -54,7 +65,7 @@ void main() {
       );
       expect(
         OpusUsageEstimator.timeToFull(percent: -5, secondsPerPercent: 6048),
-        const Duration(seconds: 100 * 6048),
+        const Duration(seconds: 105 * 6048),
       );
       expect(
         OpusUsageEstimator.timeToFull(percent: 100, secondsPerPercent: 6048),

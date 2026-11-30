@@ -13,6 +13,8 @@ class CompletionExclusionScope extends InheritedWidget {
     required this.tags,
     this.otherSections,
     this.sectionNumber,
+    this.movableSections = const {},
+    this.takeTagFromSection,
     required super.child,
   });
 
@@ -25,6 +27,9 @@ class CompletionExclusionScope extends InheritedWidget {
 
   /// The 1-based number of the section being edited.
   final int? sectionNumber;
+
+  final Set<int> movableSections;
+  final String? Function(int sectionNumber, String tag)? takeTagFromSection;
 
   static CompletionExclusionScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CompletionExclusionScope>();

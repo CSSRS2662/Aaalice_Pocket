@@ -5,6 +5,7 @@ import '../../core/constants/api_constants.dart';
 import '../../core/services/anlas_calculator.dart';
 import '../../core/utils/focused_inpaint_utils.dart';
 import '../../data/models/image/image_params.dart';
+import '../../data/models/user/user_subscription.dart';
 import 'image_generation_provider.dart';
 import 'generation/image_workflow_controller.dart';
 import 'subscription_provider.dart';
@@ -182,7 +183,7 @@ int estimatedCost(Ref ref) {
       ? AnlasCalculator.opusTier
       : 0;
   // V5 的 Opus 免费额度是随时间回充的配额池，透支后按正常价扣 Anlas。
-  final opusQuotaExhausted = subscription?.usage?.isNegative ?? false;
+  final opusQuotaExhausted = subscription?.usage?.isExhausted ?? false;
 
   if (workflow.isUpscale) {
     if (workflow.upscale.backend != UpscaleBackend.novelai) {

@@ -37,6 +37,17 @@ String buildAgentSystemPromptBody({required bool webAccessEnabled}) {
         'image is generated, and positive_prompt from get_prompt_state does '
         'not contain them. Check list_fixed_tags before writing a prompt and '
         'do not repeat their content.',
+    '- When the user asks to configure tag exclusions, first call '
+        'list_prompt_exclusion_groups. Create a group only for alternatives '
+        'that should block each other in the requested scene. Tags that share '
+        'an attribute or often occur together may coexist. Use search_tags '
+        'when a canonical tag name is unclear. Put compatible '
+        'alternatives on the same side in one partition. For example, for '
+        'open versus closed eyes, put open eyes, half-closed eyes and '
+        'wide eyes together, and closed eyes in its own partition. The most '
+        'recently activated tag selects the winning partition. Keep existing '
+        'rules and memberships unless the user asks to change them. Inspect '
+        'overlapping groups before editing, and reuse the listed revision.',
     '- <name> in a prompt refers to the tag library entry of that name and '
         'expands to its content on generation. Keep such references as they '
         'are; to reuse an entry, write <name> with a name from '

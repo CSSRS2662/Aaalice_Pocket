@@ -103,7 +103,7 @@ void main() {
     // Counted by the Anlas price of one image at the current settings.
     final price = opusUsageImageAnlas(params, const ImageWorkflowState())!;
     final images = OpusUsageEstimator.imagesForPercent(192, imageAnlas: price);
-    expect(images, (192 * 17.3 * 26 / price).round());
+    expect(images, (192 * 17.3 * 26 / price).floor());
     expect(tooltip.message, contains('About $images images left'));
   });
 

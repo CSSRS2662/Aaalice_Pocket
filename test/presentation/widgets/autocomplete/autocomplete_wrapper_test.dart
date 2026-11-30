@@ -18,6 +18,9 @@ import 'package:nai_launcher/core/constants/storage_keys.dart';
 import 'package:nai_launcher/core/storage/local_storage_service.dart';
 import 'package:nai_launcher/l10n/app_localizations.dart';
 import 'package:nai_launcher/presentation/adaptive/interaction_policy.dart';
+import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_exclusion_button.dart';
+import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_group_controller.dart';
+import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_group_tag_move.dart';
 import 'package:nai_launcher/presentation/widgets/autocomplete/autocomplete_config.dart';
 import 'package:nai_launcher/presentation/widgets/autocomplete/autocomplete_overlay_handle.dart';
 import 'package:nai_launcher/presentation/widgets/autocomplete/autocomplete_wrapper.dart';
@@ -25,6 +28,8 @@ import 'package:nai_launcher/presentation/widgets/autocomplete/completion_exclus
 import 'package:nai_launcher/presentation/providers/generation/generation_settings_notifiers.dart'
     as generation_settings;
 import 'package:nai_launcher/presentation/widgets/prompt/nai_syntax_controller.dart';
+
+import '../../../helpers/memory_local_storage.dart';
 
 Future<void> _typeCurrentText(
   WidgetTester tester,
@@ -114,23 +119,19 @@ void main() {
     expect(controller.selection.extentOffset, controller.text.length);
   });
 
-  testWidgets('a tag already in another section shows which one', (
+  testWidgets('exclusion group editor completes the active tag', (
     tester,
   ) async {
-    final controller = TextEditingController(text: 'blu');
-    controller.selection = const TextSelection.collapsed(offset: 3);
-    final focusNode = FocusNode();
-    addTearDown(() {
-      controller.dispose();
-      focusNode.dispose();
-    });
-
+    final groups = PromptGroupCollection.single('');
+    final source = _RecordingBaseSource();
+    addTearDown(groups.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          localStorageServiceProvider.overrideWithValue(MemoryLocalStorage()),
           autocompleteServicesProvider.overrideWithValue(
             AutocompleteServices(
-              localSources: [_BaseSource()],
+              localSources: [source],
               dictionaryTranslations: const _NoTranslations(),
               llmTranslations: const _NoTranslations(),
               danbooru: _NoDanbooru(),
@@ -142,39 +143,147 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: CompletionExclusionScope(
-              tags: () => const {},
-              otherSections: () => const {
-                'blue_eyes': [2, 4],
-              },
-              sectionNumber: 3,
-              child: AutocompleteWrapper(
-                controller: controller,
-                focusNode: focusNode,
-                child: TextField(controller: controller, focusNode: focusNode),
-              ),
+            body: PromptExclusionButton(
+              groups: groups,
+              style: const ButtonStyle(),
+              iconSize: 18,
             ),
           ),
         ),
       ),
     );
-    focusNode.requestFocus();
-    await tester.pump();
-    await _typeCurrentText(tester, controller);
-
-    expect(find.text('blue_eyes'), findsOneWidget);
-    final badge = find.byKey(const ValueKey('autocomplete-candidate-sections'));
-    expect(badge, findsOneWidget);
-    expect(
-      find.descendant(of: badge, matching: find.text('2 · 4')),
-      findsOneWidget,
+    await tester.tap(
+      find.byKey(const ValueKey('generation_prompt_exclusions')),
     );
-
-    // Written elsewhere already: not inserted again.
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Eyes');
+    final tags = find.byType(TextField).last;
+    await tester.enterText(tags, 'closed eyes，blue');
     await tester.pump();
-    expect(controller.text, 'blu');
-    expect(tester.takeException(), isNull);
+    await tester.enterText(tags, 'closed eyes，blue e');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+
+    final suggestion = find.text('blue_eyes');
+    expect(suggestion, findsOneWidget);
+    expect(source.tokens.last, 'blue_e');
+    await tester.tap(suggestion);
+    await tester.pumpAndSettle();
+    expect(source.relatedTags, isEmpty);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('closed eyes, blue_eyes'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'tapping a written tag moves it from the first editable section',
+    (tester) async {
+      final controller = TextEditingController(text: 'blu, smile');
+      controller.selection = const TextSelection.collapsed(offset: 3);
+      final source = PromptGroupSection(
+        id: 'source',
+        text: 'snow, {Blue Eyes}, winter',
+      );
+      final focusNode = FocusNode();
+      addTearDown(() {
+        controller.dispose();
+        source.dispose();
+        focusNode.dispose();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            autocompleteServicesProvider.overrideWithValue(
+              AutocompleteServices(
+                localSources: [_BaseSource()],
+                dictionaryTranslations: const _NoTranslations(),
+                llmTranslations: const _NoTranslations(),
+                danbooru: _NoDanbooru(),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: CompletionExclusionScope(
+                tags: () => const {},
+                otherSections: () => const {
+                  'blue_eyes': [2, 4],
+                },
+                sectionNumber: 3,
+                movableSections: const {4},
+                takeTagFromSection: (number, tag) {
+                  expect(number, 4);
+                  return takePromptGroupTag(source, tag);
+                },
+                child: AutocompleteWrapper(
+                  controller: controller,
+                  focusNode: focusNode,
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'bl, smile');
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'blu, smile',
+          selection: TextSelection.collapsed(offset: 3),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+
+      expect(find.text('blue_eyes'), findsOneWidget);
+      final badge = find.byKey(
+        const ValueKey('autocomplete-candidate-sections'),
+      );
+      expect(badge, findsOneWidget);
+      expect(
+        find.descendant(of: badge, matching: find.text('2 · 4')),
+        findsOneWidget,
+      );
+
+      // Written elsewhere already: not inserted again.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(controller.text, 'blu, smile');
+
+      await tester.tap(find.text('blue_eyes'));
+      await tester.pump();
+      expect(source.controller.text, 'snow, winter');
+      expect(controller.text, '{Blue Eyes}, smile');
+      expect(controller.selection.extentOffset, '{Blue Eyes}, '.length);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('moving a written tag removes the appropriate source separator', () {
+    final cases = {
+      'blue_eyes, winter': 'winter',
+      'winter, blue_eyes': 'winter',
+      'blue_eyes, ': '',
+      'winter, blue_eyes, ': 'winter, ',
+      '1.2::blue_eyes, smile::, winter': '1.2::smile::, winter',
+    };
+    for (final MapEntry(:key, :value) in cases.entries) {
+      final source = PromptGroupSection(id: 'source', text: key);
+      addTearDown(source.dispose);
+      expect(takePromptGroupTag(source, 'blue_eyes'), isNotNull);
+      expect(source.controller.text, value);
+    }
   });
 
   testWidgets('a tag already written in the box leads the list', (

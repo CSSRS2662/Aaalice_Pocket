@@ -1,10 +1,89 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nai_launcher/core/utils/prompt_exclusion.dart';
 import 'package:nai_launcher/core/utils/prompt_preset_resolution.dart';
 import 'package:nai_launcher/data/models/image/image_params.dart';
 import 'package:nai_launcher/data/models/fixed_tag/fixed_tag_usage_snapshot.dart';
+import 'package:nai_launcher/data/models/gallery/prompt_group_snapshot.dart';
+import 'package:nai_launcher/data/services/prompt_group/prompt_exclusion_filter.dart';
 import 'package:nai_launcher/presentation/providers/generation/generation_request_preparation_service.dart';
 
 void main() {
+  test(
+    'request filtering uses saved priority without rewriting the draft',
+    () async {
+      const pose = PromptExclusionGroup('Pose', ['standing', 'sitting']);
+      const sections = [
+        PromptGroupSectionSnapshot(
+          id: 'first',
+          text: '{sitting}',
+          activation: {
+            'sitting': [3],
+          },
+        ),
+        PromptGroupSectionSnapshot(
+          id: 'second',
+          text: 'standing',
+          activation: {
+            'standing': [2],
+          },
+        ),
+      ];
+      const original = ImageParams(
+        prompt: '{sitting}, standing',
+        negativePrompt: 'sitting, standing',
+      );
+      final service = GenerationRequestPreparationService(
+        GenerationPreparationDependencies(
+          prompt: GenerationPromptPreparation(
+            randomModeEnabled: false,
+            queueExecuting: false,
+            generateAndApplyRandomPrompt: (_) async => '',
+            resolveAliases: (text) => text,
+            applyFixedPositiveTags: (text) => 'quality, $text',
+            applyFixedNegativeTags: (text) => text,
+            filterPrompt: (text, negative, useSnapshot) =>
+                filterPromptExclusions(text, [
+                  pose,
+                ], sections: useSnapshot && !negative ? sections : const []),
+            fixedTagUsageSnapshot: const FixedTagUsageSnapshot(),
+            resolvePresets: (params) => PromptPresetResolution(
+              prompt: params.prompt,
+              negativePrompt: params.negativePrompt,
+              qualityToggle: false,
+              ucPreset: 0,
+              omitQualityTagHint: false,
+              omitUcPresetTagHint: false,
+            ),
+          ),
+          characters: GenerationCharacterPreparation(
+            read: (_) => const CharacterPreparationSnapshot(
+              characters: [
+                CharacterPrompt(prompt: 'standing'),
+                CharacterPrompt(prompt: 'sitting'),
+              ],
+              useCoords: false,
+            ),
+          ),
+          vibes: GenerationVibePreparation(prepare: (params) async => params),
+          focused: GenerationFocusedPreparation(
+            read: () => const GenerationFocusedSnapshot(
+              enabled: false,
+              minimumContextMegaPixels: 0,
+            ),
+          ),
+        ),
+      );
+      final prepared = (await service.prepareInitial(original)).params;
+      expect(prepared.prompt, 'quality, {sitting}');
+      expect(prepared.negativePrompt, 'standing');
+      expect(prepared.characters.map((item) => item.prompt), [
+        'standing',
+        'sitting',
+      ]);
+      expect(original.prompt, '{sitting}, standing');
+    },
+  );
+
   test(
     'disabled aliases never reach expansion and request snapshots retain only active content',
     () async {

@@ -196,10 +196,12 @@ AgentToolPermissionDescriptor describeAgentToolPermission(String toolName) {
     'clear_completed_generation_queue_tasks',
   };
   // What full access still asks about (the user's rules): deleting library
-  // data and rewriting library entries. New delete_ tools ask by default;
+  // data and rewriting library entries or saved exclusion rules.
+  // New delete_ tools ask by default;
   // queue tasks are work in progress, so removing them stays direct.
   const directDeletions = {'delete_generation_queue_task'};
-  const libraryRewrites = {
+  const confirmedUpdates = {
+    'edit_prompt_exclusion_group',
     'update_fixed_tag',
     'update_tag_library_entry',
     'update_tag_library_category',
@@ -250,6 +252,9 @@ AgentToolPermissionDescriptor describeAgentToolPermission(String toolName) {
             toolName == 'interrogate_image' =>
       AgentPermissionDomain.generation,
     'get_prompt_state' ||
+    'list_prompt_exclusion_groups' ||
+    'create_prompt_exclusion_group' ||
+    'edit_prompt_exclusion_group' ||
     'set_positive_prompt' ||
     'set_negative_prompt' ||
     'edit_prompt_sections' ||
@@ -305,7 +310,7 @@ AgentToolPermissionDescriptor describeAgentToolPermission(String toolName) {
     mayConsumeAnlas: charged.contains(toolName),
     fullAccessConfirmation: unfavoriting.contains(toolName)
         ? FullAccessConfirmation.whenUnfavoriting
-        : libraryRewrites.contains(toolName) ||
+        : confirmedUpdates.contains(toolName) ||
               (toolName.startsWith('delete_') &&
                   !directDeletions.contains(toolName))
         ? FullAccessConfirmation.always

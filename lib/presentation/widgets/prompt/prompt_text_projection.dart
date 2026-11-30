@@ -99,6 +99,41 @@ class PromptTextProjection {
     return toSource(offset, end: end);
   }
 
+  static final _commaAfterTag = RegExp(r'[ \t]*,[ \t]*');
+  static final _betweenTags = RegExp(r'^[ \t]*,[ \t]*$');
+
+  (int, int)? tagDeletionRange(int start, int end) {
+    final sourceStart = selectionBoundary(start, end: false);
+    final sourceEnd = selectionBoundary(end, end: true);
+
+    (int, int)? findWithin(List<PromptEditSpan> siblings) {
+      for (var i = 0; i < siblings.length; i++) {
+        final tag = siblings[i];
+        if (!tag.complete || sourceStart < tag.start || sourceEnd > tag.end) {
+          continue;
+        }
+        if (sourceStart != tag.start || sourceEnd != tag.end) {
+          return findWithin(tag.children);
+        }
+        final following = _commaAfterTag.matchAsPrefix(source, tag.end);
+        var deletionStart = start;
+        if (i == siblings.length - 1 && i > 0) {
+          final previousEnd = siblings[i - 1].end;
+          if (_betweenTags.hasMatch(source.substring(previousEnd, tag.start))) {
+            deletionStart = toDisplay(previousEnd);
+          }
+        }
+        if (following != null) {
+          return (deletionStart, toDisplay(following.end));
+        }
+        if (deletionStart != start) return (deletionStart, end);
+      }
+      return null;
+    }
+
+    return findWithin(PromptEditDocument.parse(source));
+  }
+
   PromptTextProjection replace(int start, int end, String replacement) {
     for (final segment in _segments) {
       if (segment.disabled &&

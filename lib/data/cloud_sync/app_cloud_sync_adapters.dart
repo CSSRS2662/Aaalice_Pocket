@@ -306,6 +306,7 @@ const portableSettingKeys = <String>{
 };
 
 const portablePromptSettingKeys = <String>{
+  StorageKeys.promptExclusionGroups,
   StorageKeys.fixedTagsData,
   StorageKeys.fixedTagLinksData,
   StorageKeys.fixedTagCategoriesData,

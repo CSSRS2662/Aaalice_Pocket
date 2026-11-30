@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/opus_usage_estimator.dart';
 import '../../../core/utils/localization_extension.dart';
 import '../../../data/models/image/image_params.dart';
+import '../../../data/models/user/user_subscription.dart';
 import '../../providers/cost_estimate_provider.dart';
 import '../../providers/generation/image_workflow_controller.dart';
 import '../../providers/image_generation_provider.dart';
@@ -45,19 +46,18 @@ class OpusUsageChip extends ConsumerWidget {
 
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final exhausted = usage.isNegative;
+    final exhausted = usage.isExhausted;
     // 服务端允许回充后的额度超过 100%，文本与张数保留真实值。
-    final percent = exhausted ? 0.0 : usage.percent.clamp(0.0, double.infinity);
+    final percent = usage.regularPercent.clamp(0.0, double.infinity);
     final accentColor = exhausted
         ? theme.colorScheme.error
         : theme.colorScheme.primary;
     // The limit is charged by each free image's Anlas price; extra usage
     // bought counts as well.
-    final available = percent + usage.purchasedPercent.clamp(0, 400);
     final estimatedImages = imageAnlas == null
         ? 0
         : OpusUsageEstimator.imagesForPercent(
-            available,
+            usage.availablePercent,
             imageAnlas: imageAnlas,
           );
 

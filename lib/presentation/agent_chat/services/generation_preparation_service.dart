@@ -333,6 +333,7 @@ class GenerationPreparationService {
           PreciseReference(
             image: resolved!.bytes!,
             type: entry.type,
+            preferSameOutfit: entry.preferSameOutfit,
             strength: entry.strength,
             fidelity: entry.fidelity,
           ),
@@ -522,8 +523,9 @@ class GenerationPreparationService {
     if (total > 1 && !GenerationSavePathTemplate.hasPlaceholder(template)) {
       return err(_SavePathRejection.missingPlaceholder);
     }
-    final absolute = (await _pathResolver.env.absolutePath(template))
-        .valueOrNull;
+    final absolute = (await _pathResolver.env.absolutePath(
+      template,
+    )).valueOrNull;
     if (absolute == null) return err(_SavePathRejection.notPermitted);
     // 模板本身不是文件名，展开一份样本才能校验扩展名、作用域和占位情况。
     final sample = GenerationSavePathTemplate.expand(

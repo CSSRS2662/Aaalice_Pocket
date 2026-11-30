@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../core/network/critical_network_activity.dart';
 import '../../core/services/interactive_work_gate.dart';
+import '../../core/services/opus_refill_tracker.dart';
 import '../../core/utils/app_logger.dart';
 import '../../data/datasources/remote/nai_user_info_api_service.dart';
 import '../../data/models/user/user_subscription.dart';
@@ -23,6 +24,9 @@ enum SubscriptionRefreshPriority { background, postBilling, userInitiated }
 class SubscriptionNotifier extends _$SubscriptionNotifier {
   AuthState? _previousAuthState;
   SubscriptionState? _lastKnownState;
+  final _refillClock = Stopwatch()..start();
+  var _refillTracker = OpusRefillTracker();
+  int? _refillSubscriptionExpiry;
   bool _hasInitiallyLoaded = false;
   Timer? _refreshTimer;
   Future<void>? _inflightFetch;
@@ -87,6 +91,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       _balanceRefreshQueued = false;
       _balanceRefreshGeneration += 1;
       _lastKnownState = null;
+      _resetRefillEstimate();
       _hasInitiallyLoaded = false;
       _networkFailureCount = 0;
       _refreshDeferredForCriticalActivity = false;
@@ -105,6 +110,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
 
     // React to authentication state changes
     if (subscriptionUnsupported) {
+      _resetRefillEstimate();
       _stopAutoRefresh();
       _cancelPostBillingRefresh();
     } else if (loggedIn || switchedAccount) {
@@ -158,6 +164,28 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     state = nextState;
   }
 
+  double? get observedOpusRefillSecondsPerPercent =>
+      _refillTracker.secondsPerPercent(_refillClock.elapsed);
+
+  void _resetRefillEstimate() {
+    _refillTracker = OpusRefillTracker();
+    _refillSubscriptionExpiry = null;
+  }
+
+  SubscriptionState _loadedSubscription(UserSubscription subscription) {
+    final usage = subscription.usage;
+    if (!subscription.isOpus || usage == null) {
+      _resetRefillEstimate();
+    } else {
+      if (subscription.expiresAt != _refillSubscriptionExpiry) {
+        _resetRefillEstimate();
+        _refillSubscriptionExpiry = subscription.expiresAt;
+      }
+      _refillTracker.observe(usage, _refillClock.elapsed);
+    }
+    return SubscriptionState.loaded(subscription);
+  }
+
   SubscriptionState? _hydrateFromAuthState(AuthState authState) {
     if (!authState.isAuthenticated ||
         authState.subscriptionInfo == null ||
@@ -175,7 +203,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       // Start the regular cadence without issuing a duplicate request during
       // the first interactive seconds of the main application.
       _startAutoRefresh();
-      return SubscriptionState.loaded(subscription);
+      return _loadedSubscription(subscription);
     } catch (e) {
       AppLogger.w(
         'Failed to hydrate subscription from auth state: $e',
@@ -399,7 +427,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       if (!_isCurrentAuthSession(authSession)) return;
 
       final subscription = UserSubscription.fromJson(data);
-      _updateState(SubscriptionState.loaded(subscription));
+      _updateState(_loadedSubscription(subscription));
       _hasInitiallyLoaded = true;
       _startAutoRefresh();
 
@@ -462,6 +490,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       return;
     }
 
+    _refillTracker.breakWindow();
     _postBillingRefreshTimer?.cancel();
     _postBillingRefreshTimer = Timer(delay, () {
       _postBillingRefreshTimer = null;
@@ -565,7 +594,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       if (!_isCurrentAuthSession(authSession)) return false;
 
       final subscription = UserSubscription.fromJson(data);
-      _updateState(SubscriptionState.loaded(subscription));
+      _updateState(_loadedSubscription(subscription));
       _networkFailureCount = 0;
       return true;
     } catch (e) {
@@ -596,6 +625,15 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     return expectedAccountId != null && current.accountId == expectedAccountId;
   }
 }
+
+final opusRefillSecondsPerPercentProvider = Provider<double>((ref) {
+  final usage = ref.watch(subscriptionNotifierProvider).subscription?.usage;
+  if (usage == null) return 0;
+  return ref
+          .read(subscriptionNotifierProvider.notifier)
+          .observedOpusRefillSecondsPerPercent ??
+      usage.timeUntilNextPercent;
+});
 
 /// 便捷的余额 Provider
 @riverpod

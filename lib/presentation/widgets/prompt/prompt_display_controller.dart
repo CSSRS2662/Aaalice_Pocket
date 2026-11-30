@@ -71,6 +71,7 @@ class PromptDisplayController extends TextEditingController {
     }).toList();
     final enabledAction = promptTextSelectionEnabledAction(context, editable);
     if (enabledAction != null) items.insert(0, enabledAction);
+    items.insertAll(0, promptTextExclusionActions(context, editable));
     return buildThemedTextSelectionToolbar(
       context,
       anchors: editable.contextMenuAnchors,
@@ -112,30 +113,49 @@ class PromptDisplayController extends TextEditingController {
     if (next == previous) return;
     var projection = _projection;
     if (next.text != previous.text) {
-      var start = 0;
-      // Selection constrains the diff so repeated adjacent letters cannot move
-      // an edit across a formatting boundary.
-      final limit = previous.selection.isValid
-          ? previous.selection.start
-          : previous.text.length;
-      while (start < limit &&
-          start < previous.text.length &&
-          start < next.text.length &&
-          previous.text[start] == next.text[start]) {
-        start++;
+      final selection = previous.selection;
+      final deletesSelection =
+          selection.isValid &&
+          !selection.isCollapsed &&
+          next.text ==
+              selection.textBefore(previous.text) +
+                  selection.textAfter(previous.text);
+      final tagRange = deletesSelection
+          ? projection.tagDeletionRange(selection.start, selection.end)
+          : null;
+      if (tagRange != null) {
+        final (start, end) = tagRange;
+        projection = projection.replace(start, end, '');
+        next = TextEditingValue(
+          text: projection.text,
+          selection: TextSelection.collapsed(offset: start),
+        );
+      } else {
+        var start = 0;
+        // Selection constrains the diff so repeated adjacent letters cannot move
+        // an edit across a formatting boundary.
+        final limit = previous.selection.isValid
+            ? previous.selection.start
+            : previous.text.length;
+        while (start < limit &&
+            start < previous.text.length &&
+            start < next.text.length &&
+            previous.text[start] == next.text[start]) {
+          start++;
+        }
+        var suffix = 0;
+        while (suffix < previous.text.length - start &&
+            suffix < next.text.length - start &&
+            previous.text[previous.text.length - suffix - 1] ==
+                next.text[next.text.length - suffix - 1]) {
+          suffix++;
+        }
+        projection = _projection.replace(
+          start,
+          previous.text.length - suffix,
+          next.text.substring(start, next.text.length - suffix),
+        );
       }
-      var suffix = 0;
-      while (suffix < previous.text.length - start &&
-          suffix < next.text.length - start &&
-          previous.text[previous.text.length - suffix - 1] ==
-              next.text[next.text.length - suffix - 1]) {
-        suffix++;
-      }
-      projection = _projection.replace(
-        start,
-        previous.text.length - suffix,
-        next.text.substring(start, next.text.length - suffix),
-      );
     }
     final selection = next.selection;
     int mapSelection(int offset, {required bool end}) {

@@ -1056,6 +1056,11 @@ class _UnifiedPromptInputState extends ConsumerState<UnifiedPromptInput> {
     if (_handleExpandedClipboardAction(isCut: true)) return;
     _copyWeightSelection();
     final controller = _effectiveController;
+    if (widget.config.enableTagMode) {
+      _syntaxController!.displayController.deleteSelection();
+      _handleTextChanged(controller.text);
+      return;
+    }
     final selection = controller.selection;
     if (!selection.isValid || selection.isCollapsed) return;
     controller.value = TextEditingValue(
@@ -1137,6 +1142,10 @@ class _UnifiedPromptInputState extends ConsumerState<UnifiedPromptInput> {
       editableTextState,
     );
     if (enabledAction != null) buttonItems.insert(0, enabledAction);
+    buttonItems.insertAll(
+      0,
+      promptTextExclusionActions(context, editableTextState),
+    );
 
     return buildThemedTextSelectionToolbar(
       context,

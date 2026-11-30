@@ -294,6 +294,7 @@ class _PreciseRefSelectorDialogState
                                       style: l10n.preciseRef_typeStyle,
                                       characterAndStyle:
                                           l10n.preciseRef_typeCharacterAndStyle,
+                                      outfit: l10n.preciseRef_typeOutfit,
                                     ),
                                   ),
                               ],

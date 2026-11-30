@@ -232,7 +232,10 @@ class _CharacterLibraryEditorScreenState
                   : 'character_library_positive_list',
             ),
             numericEmphasisEnabled: numericEmphasis,
-            onCommit: (_) => _commitSections(),
+            onCommit: (negative) {
+              (negative ? _negative : _positive)?.commitTextEdits();
+              _commitSections();
+            },
             onOpenAssistantSettings: () =>
                 PromptAssistantQuickSettings.show(context),
             excludeFixedTags: false,

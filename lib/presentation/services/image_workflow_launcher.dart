@@ -11,6 +11,7 @@ import '../../core/utils/localization_extension.dart';
 import '../../data/models/gallery/nai_image_metadata.dart';
 import '../../data/models/image/image_params.dart';
 import '../../data/models/metadata/metadata_import_options.dart';
+import '../../data/models/user/user_subscription.dart';
 import '../../data/services/image_metadata_service.dart';
 import '../providers/generation/image_workflow_controller.dart';
 import '../providers/generation/workflow_panel_reveal_provider.dart';
@@ -107,7 +108,7 @@ class ImageWorkflowLauncher {
               opusQuotaExhausted:
                   read(
                     subscriptionNotifierProvider,
-                  ).subscription?.usage?.isNegative ??
+                  ).subscription?.usage?.isExhausted ??
                   false,
               extraPerSampleCost:
                   AnlasCalculator.resolvePreciseReferenceExtraCost(params),
