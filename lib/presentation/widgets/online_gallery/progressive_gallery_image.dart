@@ -27,24 +27,49 @@ class ProgressiveGalleryImage extends StatefulWidget {
       _ProgressiveGalleryImageState();
 }
 
-class _ProgressiveGalleryImageState extends State<ProgressiveGalleryImage> {
+class _ProgressiveGalleryImageState extends State<ProgressiveGalleryImage>
+    with SingleTickerProviderStateMixin {
   bool _sampleReady = false;
   bool _sampleRequesting = false;
   bool _showSampleImmediately = false;
+  bool _sampleFadeCompleted = false;
   int _revision = 0;
+
+  late final AnimationController _sampleFadeController;
+  late final Animation<double> _sampleFadeAnimation;
 
   @override
   void initState() {
     super.initState();
+    _sampleFadeController = AnimationController(
+      vsync: this,
+      value: 1.0,
+      duration: const Duration(milliseconds: 120),
+    )..addStatusListener(_handleSampleFadeStatusChanged);
+    _sampleFadeAnimation = CurvedAnimation(
+      parent: _sampleFadeController,
+      curve: Curves.easeOutCubic,
+    );
     widget.coordinator.addListener(_handleCoordinatorChanged);
     _sampleReady = widget.coordinator.isSampleReady(widget.sample);
     _showSampleImmediately = _sampleReady;
+    _sampleFadeCompleted = _sampleReady;
   }
 
   @override
   void dispose() {
+    _sampleFadeController.removeStatusListener(_handleSampleFadeStatusChanged);
+    _sampleFadeController.dispose();
     widget.coordinator.removeListener(_handleCoordinatorChanged);
     super.dispose();
+  }
+
+  void _handleSampleFadeStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        !_sampleFadeCompleted &&
+        mounted) {
+      setState(() => _sampleFadeCompleted = true);
+    }
   }
 
   @override
@@ -71,6 +96,8 @@ class _ProgressiveGalleryImageState extends State<ProgressiveGalleryImage> {
       _sampleRequesting = false;
       _sampleReady = widget.coordinator.isSampleReady(widget.sample);
       _showSampleImmediately = _sampleReady;
+      _sampleFadeCompleted = _sampleReady;
+      _sampleFadeController.value = 1.0;
       _requestSample();
     }
   }
@@ -89,10 +116,22 @@ class _ProgressiveGalleryImageState extends State<ProgressiveGalleryImage> {
           if (!mounted || revision != _revision) return;
           _sampleRequesting = false;
           if (!loaded) return;
+          final disableAnimations = MediaQuery.disableAnimationsOf(context);
+          final motion = Theme.of(context).appTheme;
+          final fadeDuration = Duration(
+            milliseconds: motion.fastDuration.inMilliseconds.clamp(120, 160),
+          );
           setState(() {
             _sampleReady = true;
-            _showSampleImmediately = false;
+            _showSampleImmediately = disableAnimations;
+            _sampleFadeCompleted = disableAnimations;
           });
+          if (disableAnimations) {
+            _sampleFadeController.value = 1.0;
+          } else {
+            _sampleFadeController.duration = fadeDuration;
+            _sampleFadeController.forward(from: 0.0);
+          }
         });
   }
 
@@ -124,32 +163,20 @@ class _ProgressiveGalleryImageState extends State<ProgressiveGalleryImage> {
     }
 
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final motion = Theme.of(context).appTheme;
-    final fadeDuration = Duration(
-      milliseconds: motion.fastDuration.inMilliseconds.clamp(120, 160),
+    final showSampleOnly =
+        disableAnimations || _showSampleImmediately || _sampleFadeCompleted;
+    final sample = CoordinatedGalleryImage(
+      request: widget.sample,
+      coordinator: widget.coordinator,
+      priority: GalleryImagePriority.hover,
+      fit: widget.fit,
+      alignment: widget.alignment,
+      fadeIn: false,
+      opacity: showSampleOnly ? null : _sampleFadeAnimation,
     );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        thumbnail,
-        TweenAnimationBuilder<double>(
-          tween: Tween<double>(begin: 0, end: 1),
-          duration: disableAnimations || _showSampleImmediately
-              ? Duration.zero
-              : fadeDuration,
-          curve: Curves.easeOutCubic,
-          builder: (_, opacity, child) =>
-              Opacity(opacity: opacity, child: child),
-          child: CoordinatedGalleryImage(
-            request: widget.sample,
-            coordinator: widget.coordinator,
-            priority: GalleryImagePriority.hover,
-            fit: widget.fit,
-            alignment: widget.alignment,
-            fadeIn: false,
-          ),
-        ),
-      ],
-    );
+    if (showSampleOnly) {
+      return sample;
+    }
+    return Stack(fit: StackFit.expand, children: [thumbnail, sample]);
   }
 }

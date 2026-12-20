@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import '../../data/models/gallery/local_image_record.dart';
@@ -13,9 +14,12 @@ class LocalImageAspectRatioCache {
   static final instance = LocalImageAspectRatioCache._();
 
   static const int _capacity = 4096;
+  static const int _maxConcurrentReads = 6;
 
   final LinkedHashMap<String, double> _ratios = LinkedHashMap();
   final Map<String, Future<void>> _pending = {};
+  final Queue<Completer<void>> _readWaiters = Queue();
+  int _activeReads = 0;
 
   static String _keyOf(LocalImageRecord record) =>
       '${record.path}|${record.size}|${record.modifiedAt.millisecondsSinceEpoch}';
@@ -28,7 +32,10 @@ class LocalImageAspectRatioCache {
     if (width != null && height != null && width > 0 && height > 0) {
       return width / height;
     }
-    return _ratios[_keyOf(record)];
+    final key = _keyOf(record);
+    final cached = _ratios.remove(key);
+    if (cached != null) _ratios[key] = cached;
+    return cached;
   }
 
   /// 为尚未知道宽高比的图片读取文件头；读取失败的图片按方形处理。
@@ -47,11 +54,35 @@ class LocalImageAspectRatioCache {
     return Future.wait(work);
   }
 
+  Future<void> _acquireReadSlot() async {
+    if (_activeReads < _maxConcurrentReads) {
+      _activeReads++;
+      return;
+    }
+    final waiter = Completer<void>();
+    _readWaiters.add(waiter);
+    await waiter.future;
+  }
+
+  void _releaseReadSlot() {
+    if (_readWaiters.isNotEmpty) {
+      _readWaiters.removeFirst().complete();
+    } else {
+      _activeReads--;
+    }
+  }
+
   Future<void> _read(LocalImageRecord record, String key) async {
-    final size = await ImageHeaderDimensions.read(record.path);
-    _ratios[key] = size == null ? 1.0 : size.width / size.height;
-    while (_ratios.length > _capacity) {
-      _ratios.remove(_ratios.keys.first);
+    await _acquireReadSlot();
+    try {
+      final size = await ImageHeaderDimensions.read(record.path);
+      _ratios.remove(key);
+      _ratios[key] = size == null ? 1.0 : size.width / size.height;
+      while (_ratios.length > _capacity) {
+        _ratios.remove(_ratios.keys.first);
+      }
+    } finally {
+      _releaseReadSlot();
     }
   }
 }

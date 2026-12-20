@@ -65,27 +65,36 @@ class _PromptConfigCompactWorkspaceState
     return IndexedStack(
       index: widget.selectedSection,
       children: [
-        widget.recipeBuilder(leadingFor(0)),
-        PromptConfigSectionScrollView(
-          slivers: [
-            ...leadingFor(1),
-            _SectionBodySliver(
-              child: PreviewGeneratorPanel(
-                controller: widget.previewController,
-                inline: true,
-              ),
-            ),
-          ],
+        TickerMode(
+          enabled: widget.selectedSection == 0,
+          child: widget.recipeBuilder(leadingFor(0)),
         ),
-        PromptConfigSectionScrollView(
-          slivers: [
-            ...leadingFor(2),
-            _SectionBodySliver(
-              child: AlgorithmConfigCard(
-                onGlobalSettings: widget.onGlobalSettings,
+        TickerMode(
+          enabled: widget.selectedSection == 1,
+          child: PromptConfigSectionScrollView(
+            slivers: [
+              ...leadingFor(1),
+              _SectionBodySliver(
+                child: PreviewGeneratorPanel(
+                  controller: widget.previewController,
+                  inline: true,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
+        ),
+        TickerMode(
+          enabled: widget.selectedSection == 2,
+          child: PromptConfigSectionScrollView(
+            slivers: [
+              ...leadingFor(2),
+              _SectionBodySliver(
+                child: AlgorithmConfigCard(
+                  onGlobalSettings: widget.onGlobalSettings,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

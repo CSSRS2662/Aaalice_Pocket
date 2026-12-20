@@ -31,6 +31,18 @@ class SelectionModeState {
         ? this.lastSelectedId
         : lastSelectedId as String?,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SelectionModeState &&
+          isActive == other.isActive &&
+          lastSelectedId == other.lastSelectedId &&
+          setEquals(selectedIds, other.selectedIds);
+
+  @override
+  int get hashCode =>
+      Object.hash(isActive, lastSelectedId, Object.hashAllUnordered(selectedIds));
 }
 
 /// Pure rules shared by page providers and the generation history owner.

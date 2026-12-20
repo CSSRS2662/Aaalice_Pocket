@@ -283,6 +283,9 @@ class _ImageChip extends StatelessWidget {
             image.bytes,
             width: 72,
             height: 72,
+            cacheWidth: (72 * MediaQuery.devicePixelRatioOf(context))
+                .round()
+                .clamp(1, 512),
             fit: BoxFit.cover,
           ),
         ),

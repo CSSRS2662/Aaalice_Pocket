@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,18 +55,28 @@ void main() {
     for (final size in const [Size(288, 421), Size(322, 322), Size(317, 73)]) {
       final canvas = TestRecordingCanvas();
       painter.paint(canvas, size);
-      final circles = canvas.invocations
+      final atlasCalls = canvas.invocations
           .map((entry) => entry.invocation)
-          .where((call) => call.memberName == #drawCircle)
+          .where((call) => call.memberName == #drawRawAtlas)
           .toList();
-      expect(circles, isNotEmpty);
-      for (final call in circles) {
-        final center = call.positionalArguments.first as Offset;
-        final radius = call.positionalArguments[1] as double;
-        expect(center.dx - radius, greaterThanOrEqualTo(9));
-        expect(center.dy - radius, greaterThanOrEqualTo(9));
-        expect(center.dx + radius, lessThanOrEqualTo(size.width - 9));
-        expect(center.dy + radius, lessThanOrEqualTo(size.height - 9));
+      expect(atlasCalls, hasLength(1));
+      final transforms = atlasCalls.single.positionalArguments[1] as Float32List;
+      final rects = atlasCalls.single.positionalArguments[2] as Float32List;
+      expect(transforms.length, greaterThan(0));
+      expect(transforms.length % 4, 0);
+      final halfSprite = rects[2] / 2;
+      const spriteRadius = 10.0;
+      for (var i = 0; i < transforms.length; i += 4) {
+        final scale = transforms[i];
+        final tx = transforms[i + 2];
+        final ty = transforms[i + 3];
+        final centerX = tx + scale * halfSprite;
+        final centerY = ty + scale * halfSprite;
+        final radius = scale * spriteRadius;
+        expect(centerX - radius, greaterThanOrEqualTo(9));
+        expect(centerY - radius, greaterThanOrEqualTo(9));
+        expect(centerX + radius, lessThanOrEqualTo(size.width - 9));
+        expect(centerY + radius, lessThanOrEqualTo(size.height - 9));
       }
     }
   });

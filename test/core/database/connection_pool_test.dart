@@ -188,6 +188,29 @@ void main() {
       await pool.release(db);
     }
   });
+
+  test('lazy initialConnections grows on demand and pools up to maxConnections', () async {
+    final pool = ConnectionPool(
+      dbPath: p.join(tempDir.path, 'lazy_growth.db'),
+      maxConnections: 3,
+      initialConnections: 1,
+    );
+    addTearDown(pool.dispose);
+
+    await pool.initialize();
+    expect(pool.availableCount, 1);
+    expect(pool.inUseCount, 0);
+
+    final first = await pool.acquire();
+    final second = await pool.acquire();
+    expect(pool.availableCount, 0);
+    expect(pool.inUseCount, 2);
+
+    await pool.release(first);
+    await pool.release(second);
+    expect(pool.availableCount, 2);
+    expect(pool.inUseCount, 0);
+  });
 }
 
 Future<void> _waitForCondition(bool Function() condition) async {

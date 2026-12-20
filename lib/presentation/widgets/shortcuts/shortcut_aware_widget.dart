@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/platform/platform_capabilities.dart';
 import '../../../core/shortcuts/default_shortcuts.dart';
 import '../../../core/shortcuts/shortcut_config.dart';
 import '../../../core/shortcuts/shortcut_key_mapping.dart';
@@ -39,6 +40,8 @@ class ShortcutAwareWidget extends ConsumerStatefulWidget {
 
 class _ShortcutAwareWidgetState extends ConsumerState<ShortcutAwareWidget> {
   late FocusNode _focusNode;
+  ShortcutManager? _shortcutManager;
+  String? _shortcutManagerKey;
 
   @override
   void initState() {
@@ -48,14 +51,38 @@ class _ShortcutAwareWidgetState extends ConsumerState<ShortcutAwareWidget> {
 
   @override
   void dispose() {
+    _shortcutManager?.dispose();
+    _shortcutManager = null;
     if (widget.focusNode == null) {
       _focusNode.dispose();
     }
     super.dispose();
   }
 
+  ShortcutManager _obtainShortcutManager(
+    String cacheKey,
+    Map<ShortcutActivator, Intent> shortcutsMap,
+  ) {
+    final existing = _shortcutManager;
+    if (existing != null && _shortcutManagerKey == cacheKey) {
+      return existing;
+    }
+    _shortcutManagerKey = cacheKey;
+    if (existing != null) {
+      existing.shortcuts = shortcutsMap;
+      return existing;
+    }
+    final created = ShortcutManager(shortcuts: shortcutsMap);
+    _shortcutManager = created;
+    return created;
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!PlatformCapabilities.current.supportsKeyboardShortcutConfiguration) {
+      return widget.child;
+    }
+
     // 从 Provider 读取用户配置
     final config = ref.watch(shortcutConfigNotifierProvider);
 
@@ -134,11 +161,8 @@ class _ShortcutAwareWidgetState extends ConsumerState<ShortcutAwareWidget> {
     }
     activeShortcuts.sort(); // 确保顺序一致
     final configKey = activeShortcuts.join('|');
-
-    // 关键修复：使用 Shortcuts.manager 并创建新的 ShortcutManager 实例
-    // 因为 Flutter 的 Shortcuts widget 内部会缓存 shortcuts，即使 key 变化也可能不更新
-    // 通过显式创建新的 ShortcutManager，确保快捷键映射总是被正确更新
-    final shortcutManager = ShortcutManager(shortcuts: shortcutsMap);
+    final managerKey = 'config_${config.enableShortcuts}_$configKey';
+    final shortcutManager = _obtainShortcutManager(managerKey, shortcutsMap);
 
     return Shortcuts.manager(
       key: ValueKey('shortcuts_${config.enableShortcuts}_$configKey'),
@@ -158,6 +182,7 @@ class _ShortcutAwareWidgetState extends ConsumerState<ShortcutAwareWidget> {
   /// 使用默认快捷键构建（加载中或出错时）
   Widget _buildWithDefaultShortcuts() {
     final shortcutsMap = <LogicalKeySet, Intent>{};
+    final activeDefaults = <String>[];
 
     for (final entry in widget.shortcuts.entries) {
       final shortcutId = entry.key;
@@ -179,6 +204,7 @@ class _ShortcutAwareWidgetState extends ConsumerState<ShortcutAwareWidget> {
       // 创建唯一的 Intent
       final intent = _ShortcutIntent(shortcutId);
       shortcutsMap[LogicalKeySet.fromSet(parsed.logicalKeys)] = intent;
+      activeDefaults.add('$shortcutId:$defaultShortcut');
     }
 
     // 如果没有快捷键，直接返回子组件
@@ -197,21 +223,18 @@ class _ShortcutAwareWidgetState extends ConsumerState<ShortcutAwareWidget> {
       ),
     };
 
-    // 使用 Shortcuts + Actions + Focus 确保快捷键在整个子树中都能工作
-    // 使用 ValueKey 基于默认快捷键哈希值
-    final defaultHash = Object.hash(
-      'default',
-      shortcutsMap.hashCode,
+    activeDefaults.sort();
+    final defaultKey = activeDefaults.join('|');
+    final shortcutManager = _obtainShortcutManager(
+      'default_$defaultKey',
+      shortcutsMap,
     );
 
-    // 关键修复：使用 Shortcuts.manager 并创建新的 ShortcutManager 实例
-    final shortcutManager = ShortcutManager(shortcuts: shortcutsMap);
-
     return Shortcuts.manager(
-      key: ValueKey('shortcuts_default_$defaultHash'),
+      key: ValueKey('shortcuts_default_$defaultKey'),
       manager: shortcutManager,
       child: Actions(
-        key: ValueKey('actions_default_$defaultHash'),
+        key: ValueKey('actions_default_$defaultKey'),
         actions: actionsMap,
         child: Focus(
           autofocus: widget.autofocus,

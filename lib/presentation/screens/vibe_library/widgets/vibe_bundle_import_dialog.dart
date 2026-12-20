@@ -7,6 +7,7 @@ import '../../../../core/utils/localization_extension.dart';
 import '../../../../data/models/vibe/vibe_reference.dart';
 import '../../../adaptive/adaptive_presenter.dart';
 import '../../../widgets/common/adaptive_dialog_frame.dart';
+import '../../../widgets/common/decoded_memory_image.dart';
 import '../../../widgets/common/editable_double_field.dart';
 
 enum BundleImportOption { keepAsBundle, split, importSelected }
@@ -747,6 +748,9 @@ class _VibeBundleImportDialogState extends State<VibeBundleImportDialog> {
       child: thumbnail != null
           ? Image.memory(
               thumbnail,
+              cacheWidth: (56 * MediaQuery.devicePixelRatioOf(context))
+                  .round()
+                  .clamp(1, 512),
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => _buildItemPlaceholder(theme, index),
             )
@@ -936,8 +940,8 @@ class _VibeBundleImportDialogState extends State<VibeBundleImportDialog> {
                     fit: StackFit.expand,
                     children: [
                       thumbnail != null
-                          ? Image.memory(
-                              thumbnail,
+                          ? DecodedMemoryImage(
+                              bytes: thumbnail,
                               fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) {
                                 return Center(

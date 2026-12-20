@@ -4235,6 +4235,13 @@
   "preciseRef_addReference": "参照の追加",
   "preciseRef_clearAll": "すべてクリア",
   "preciseRef_remove": "削除",
+  "preciseRef_addGroup": "参照グループを作成",
+  "preciseRef_editGroup": "参照グループを編集",
+  "preciseRef_groupName": "グループ名",
+  "preciseRef_groupMembers": "グループ内の参照画像",
+  "preciseRef_ungroup": "グループを解除",
+  "preciseRef_groupPartiallyEnabled": "一部の参照画像が有効",
+  "preciseRef_groupEmpty": "グループを編集して画像を追加できます。",
   "preciseRef_referenceType": "参照タイプ",
   "preciseRef_strength": "強度",
   "preciseRef_fidelity": "忠実度",
@@ -7971,5 +7978,6 @@
   "tagLibrary_favoritesFirstHint": "「すべて」でお気に入りを先頭の別枠に表示します",
   "sendToHome_titleFor": "「{name}」を送る",
   "@sendToHome_titleFor": {"placeholders": {"name": {"type": "String"}}},
-  "sendToHome_chooseTarget": "追加する場所を選んでください"
+  "sendToHome_chooseTarget": "追加する場所を選んでください",
+  "common_scrollToTop": "先頭へ戻る"
 }

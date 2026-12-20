@@ -65,6 +65,7 @@ class AgentChatPanel extends ConsumerStatefulWidget {
 }
 
 class _AgentChatPanelState extends ConsumerState<AgentChatPanel> {
+  late final AgentChatNotifier _notifier;
   late final AgentChatPanelController _controller;
   late final AgentChatPanelCoordinator _coordinator;
   late final AgentChatPanelCommands _commands = _coordinator.commands(context);
@@ -72,10 +73,13 @@ class _AgentChatPanelState extends ConsumerState<AgentChatPanel> {
   @override
   void initState() {
     super.initState();
+    _notifier = ref.read(agentChatNotifierProvider.notifier);
+    final initialState = ref.read(agentChatNotifierProvider);
     _controller = AgentChatPanelController(
       viewportStore: ref.read(_agentChatViewportStoreProvider),
-      initialSessionId: ref.read(agentChatNotifierProvider).activeSessionId,
+      initialSessionId: initialState.activeSessionId,
     )..addListener(_refresh);
+    _controller.syncComposerText(initialState.composerText);
     _controller.inputController.addListener(_syncComposerDraft);
     _coordinator = AgentChatPanelCoordinator(
       ref: ref,
@@ -128,13 +132,24 @@ class _AgentChatPanelState extends ConsumerState<AgentChatPanel> {
     widget.focusRequest?.removeListener(_scheduleRequestedFocus);
     _controller.removeListener(_refresh);
     _controller.inputController.removeListener(_syncComposerDraft);
+    _notifier.flushComposerDraftSync();
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(agentChatNotifierProvider);
+    // 仅在非 composerText 字段变化时重建整个面板；输入框打字只经由
+    // AgentChatComposer 本地按需刷新，避免每次按键重绘消息列表与顶栏。
+    ref.listen<String>(
+      agentChatNotifierProvider.select((s) => s.composerText),
+      (_, next) => _controller.syncComposerText(next),
+    );
+    final state = ref
+        .watch(
+          agentChatNotifierProvider.select(_AgentChatPanelStateSnapshot.new),
+        )
+        .state;
     final config = ref.watch(promptAssistantConfigProvider);
     final agentSettings = ref.watch(agentSettingsProvider);
     final webAccess = ref.watch(webAccessConfigProvider);
@@ -354,5 +369,73 @@ class _AgentChatStatusViewport extends StatelessWidget {
       primary: false,
       child: AgentChatStatus(viewData: viewData, commands: commands),
     ),
+  );
+}
+
+/// 包装 [AgentChatState]，将相等性比较限定为除 `composerText` 之外的全部字段。
+class _AgentChatPanelStateSnapshot {
+  const _AgentChatPanelStateSnapshot(this.state);
+
+  final AgentChatState state;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! _AgentChatPanelStateSnapshot) return false;
+    final a = state;
+    final b = other.state;
+    if (identical(a, b)) return true;
+    return a.initialized == b.initialized &&
+        a.status == b.status &&
+        identical(a.messages, b.messages) &&
+        identical(a.streamingMessage, b.streamingMessage) &&
+        identical(a.activities, b.activities) &&
+        identical(a.queuedMessages, b.queuedMessages) &&
+        a.workPhase == b.workPhase &&
+        identical(a.sessions, b.sessions) &&
+        a.activeSessionId == b.activeSessionId &&
+        identical(a.skills, b.skills) &&
+        a.routeLabel == b.routeLabel &&
+        a.routeReady == b.routeReady &&
+        a.routeError == b.routeError &&
+        a.error == b.error &&
+        a.compacting == b.compacting &&
+        a.sessionTransitioning == b.sessionTransitioning &&
+        a.sessionContentLoading == b.sessionContentLoading &&
+        identical(a.approvalRequest, b.approvalRequest) &&
+        identical(a.questionRequest, b.questionRequest) &&
+        identical(a.totalUsage, b.totalUsage) &&
+        identical(a.lastRequestUsage, b.lastRequestUsage) &&
+        a.contextUsage == b.contextUsage &&
+        a.thinkingLevel == b.thinkingLevel &&
+        identical(a.availableThinkingLevels, b.availableThinkingLevels) &&
+        identical(a.pendingResources, b.pendingResources) &&
+        identical(a.unavailableResourceKeys, b.unavailableResourceKeys) &&
+        a.sessionInstructions == b.sessionInstructions &&
+        identical(a.turns, b.turns) &&
+        a.hasEarlierTurns == b.hasEarlierTurns &&
+        a.historyLoading == b.historyLoading &&
+        a.historyCursor == b.historyCursor &&
+        a.prependAnchorEntryId == b.prependAnchorEntryId;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    state.initialized,
+    state.status,
+    identityHashCode(state.messages),
+    identityHashCode(state.streamingMessage),
+    identityHashCode(state.activities),
+    identityHashCode(state.queuedMessages),
+    state.workPhase,
+    state.activeSessionId,
+    state.routeReady,
+    state.error,
+    state.compacting,
+    state.sessionTransitioning,
+    state.sessionContentLoading,
+    identityHashCode(state.approvalRequest),
+    identityHashCode(state.questionRequest),
+    identityHashCode(state.turns),
   );
 }

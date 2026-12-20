@@ -313,6 +313,78 @@ void main() {
     );
   });
 
+  testWidgets('zoomed online media pans without swiping to another page', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 780);
+    addTearDown(tester.view.reset);
+    const item = GalleryItem(id: 46, sourceId: GallerySourceId.danbooru);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: GalleryDetailDialog(
+              item: item,
+              detail: const GalleryDetail(
+                item: item,
+                media: [
+                  GalleryMedia(
+                    id: 'first',
+                    displayUrl: 'https://example.invalid/first.png',
+                    extension: 'png',
+                  ),
+                  GalleryMedia(id: 'second'),
+                ],
+              ),
+              isFavorited: false,
+              favoriteLoading: false,
+              canUseGenerationActions: false,
+              labels: _labels(),
+              onCopyPrompt: (_) {},
+              onToggleFavorite: () async => true,
+              onOpenSource: () {},
+              onSendToGenerate: (_) {},
+              onAddToQueue: (_) async {},
+              onDownloadCurrentOriginal: (_) async {},
+              onTagSearch: (_) {},
+              onBlacklistChanged: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final pager = find.byType(PageView);
+    final center = tester.getCenter(pager);
+    final transform = tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+        .transformationController!;
+    final pageController = tester.widget<PageView>(pager).controller!;
+
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(transform.value.getMaxScaleOnAxis(), 2.5);
+
+    final startX = transform.value.getTranslation().x;
+    await tester.timedDragFrom(
+      center,
+      const Offset(-230, 0),
+      const Duration(milliseconds: 450),
+    );
+    expect(pageController.page, 0);
+    expect(transform.value.getTranslation().x, lessThan(startX));
+
+    await tester.tap(find.byKey(const ValueKey('gallery-detail-next-media')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(pageController.page, 1);
+    expect(tester.widget<PageView>(pager).physics, isNull);
+  });
+
   testWidgets('320x568 detail avoids SafeArea and IME insets', (tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;

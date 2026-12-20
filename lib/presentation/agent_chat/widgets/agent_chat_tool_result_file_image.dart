@@ -268,8 +268,25 @@ class _AgentChatToolResultFileImageState
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: Image.file(
-                              File(widget.path),
+                            child: Image(
+                              image: ResizeImage(
+                                FileImage(File(widget.path)),
+                                width:
+                                    (_cardConstraints.maxWidth *
+                                            MediaQuery.devicePixelRatioOf(
+                                              context,
+                                            ))
+                                        .round()
+                                        .clamp(1, 2048),
+                                height:
+                                    (_cardConstraints.maxHeight *
+                                            MediaQuery.devicePixelRatioOf(
+                                              context,
+                                            ))
+                                        .round()
+                                        .clamp(1, 2048),
+                                policy: ResizeImagePolicy.fit,
+                              ),
                               fit: BoxFit.contain,
                               gaplessPlayback: true,
                               filterQuality: FilterQuality.medium,

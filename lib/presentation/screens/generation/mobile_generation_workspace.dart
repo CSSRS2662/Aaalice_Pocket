@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/request_builders/precise_reference_send_filter.dart';
 import '../../../core/services/anlas_calculator.dart';
 import '../../../data/models/image/image_params.dart';
 import '../../providers/image_generation_provider.dart';
+import '../../providers/generation/mobile_generation_presentation_provider.dart';
 import '../../themes/theme_extension.dart';
+import '../../widgets/app_branch_visibility.dart';
 import '../../widgets/common/keyboard_dismiss_region.dart';
 import '../../widgets/common/owned_scroll_controller.dart';
 import 'mobile_generation_controller.dart';
@@ -57,13 +60,22 @@ class MobileGenerationWorkspace extends ConsumerWidget {
     final referenceCount = ref.watch(
       generationParamsNotifierProvider.select(effectiveReferenceCount),
     );
+    final ProviderListenable<ImageGenerationState> presentation =
+        MediaQuery.disableAnimationsOf(context)
+        ? imageGenerationNotifierProvider
+        : mobileGenerationPresentationProvider(
+            Theme.of(context).appTheme.normalDuration,
+          );
+    final parentVisible = AppBranchVisibility.of(context);
     return KeyboardDismissRegion(
       child: MobileWorkspaceMotion(
         active: !controller.agentFullScreen,
         hiddenOffset: const Offset(0, -0.08),
-        child: TickerMode(
-          enabled: !controller.agentFullScreen,
-          child: LayoutBuilder(
+        child: AppBranchVisibility(
+          isVisible: parentVisible && !controller.agentFullScreen,
+          child: TickerMode(
+            enabled: !controller.agentFullScreen,
+            child: LayoutBuilder(
             key: const ValueKey('generation-workspace'),
             builder: (context, constraints) {
               final textScale = MediaQuery.textScalerOf(context).scale(1);
@@ -83,13 +95,14 @@ class MobileGenerationWorkspace extends ConsumerWidget {
                 onSelected: controller.selectTab,
                 showTabBar: !keyboardVisible,
                 swipeEnabled: !keyboardVisible,
+                prewarmAdjacent: true,
                 referenceCount: referenceCount,
                 hasUnseenResult: workbench.hasUnseenResult,
                 eager: const {MobileWorkbenchTab.prompt},
                 builders: {
                   MobileWorkbenchTab.image: (_) => split
                       ? const SizedBox.shrink()
-                      : const ImagePreviewWidget(),
+                      : ImagePreviewWidget(presentationProvider: presentation),
                   MobileWorkbenchTab.prompt: (_) => _MobilePromptPane(
                     editor: PromptInputWidget(
                       key: promptInputKey,
@@ -111,13 +124,19 @@ class MobileGenerationWorkspace extends ConsumerWidget {
                     key: const ValueKey('generation-mobile-history-pane'),
                     embedded: true,
                     viewportOffset: historyViewport,
+                    presentationProvider: presentation,
                   ),
                 },
               );
               if (!split) return workbenchColumn;
               return Row(
                 children: [
-                  const Expanded(flex: 6, child: ImagePreviewWidget()),
+                  Expanded(
+                    flex: 6,
+                    child: ImagePreviewWidget(
+                      presentationProvider: presentation,
+                    ),
+                  ),
                   VerticalDivider(
                     width: 1,
                     color: Theme.of(context).dividerColor,
@@ -127,6 +146,7 @@ class MobileGenerationWorkspace extends ConsumerWidget {
               );
             },
           ),
+        ),
         ),
       ),
     );
@@ -169,7 +189,7 @@ class _MobilePromptPane extends StatelessWidget {
   }
 }
 
-class MobileWorkspaceMotion extends StatelessWidget {
+class MobileWorkspaceMotion extends StatefulWidget {
   const MobileWorkspaceMotion({
     super.key,
     required this.active,
@@ -182,25 +202,61 @@ class MobileWorkspaceMotion extends StatelessWidget {
   final Widget child;
 
   @override
+  State<MobileWorkspaceMotion> createState() => _MobileWorkspaceMotionState();
+}
+
+class _MobileWorkspaceMotionState extends State<MobileWorkspaceMotion> {
+  late bool _offstage = !widget.active;
+
+  @override
+  void didUpdateWidget(covariant MobileWorkspaceMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && _offstage) {
+      _offstage = false;
+    }
+  }
+
+  void _markOffstageAfterFade() {
+    if (!mounted || widget.active || _offstage) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !widget.active && !_offstage) {
+          setState(() => _offstage = true);
+        }
+      });
+      return;
+    }
+    setState(() => _offstage = true);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final appTheme = Theme.of(context).appTheme;
     final duration = disableAnimations
         ? Duration.zero
         : appTheme.normalDuration;
-    return IgnorePointer(
-      ignoring: !active,
-      child: ExcludeSemantics(
-        excluding: !active,
-        child: AnimatedSlide(
-          offset: active || disableAnimations ? Offset.zero : hiddenOffset,
-          duration: duration,
-          curve: appTheme.standardCurve,
-          child: AnimatedOpacity(
-            opacity: active ? 1 : 0,
+    final isOffstage = !widget.active && (_offstage || disableAnimations);
+    return Offstage(
+      offstage: isOffstage,
+      child: IgnorePointer(
+        ignoring: !widget.active,
+        child: ExcludeSemantics(
+          excluding: !widget.active,
+          child: AnimatedSlide(
+            offset: widget.active || disableAnimations
+                ? Offset.zero
+                : widget.hiddenOffset,
             duration: duration,
             curve: appTheme.standardCurve,
-            child: child,
+            child: AnimatedOpacity(
+              opacity: widget.active ? 1 : 0,
+              duration: duration,
+              curve: appTheme.standardCurve,
+              onEnd: disableAnimations ? null : _markOffstageAfterFade,
+              child: widget.child,
+            ),
           ),
         ),
       ),

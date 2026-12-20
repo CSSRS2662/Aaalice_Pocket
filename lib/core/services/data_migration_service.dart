@@ -122,27 +122,20 @@ class DataMigrationService {
     final newPath = p.join(appDir.path, 'NAI_Launcher', 'images');
     final oldPath = p.join(appDir.path, 'nai_launcher', 'images');
 
-    // 如果新路径已存在且有文件，不需要迁移
+    // 如果新路径已存在且有文件，不需要迁移（isEmpty 读到首条即停，避免冷启动枚举整目录）
     final newDir = Directory(newPath);
-    if (await newDir.exists()) {
-      final files = await newDir.list().toList();
-      if (files.isNotEmpty) {
-        return newPath;
-      }
+    if (await newDir.exists() && !await newDir.list().isEmpty) {
+      return newPath;
     }
 
     // 检查旧位置是否存在且有文件
     final oldDir = Directory(oldPath);
-    if (!await oldDir.exists()) {
+    if (!await oldDir.exists() || await oldDir.list().isEmpty) {
       await _ensureDirExists(newDir);
       return newPath;
     }
 
     final oldFiles = await oldDir.list().toList();
-    if (oldFiles.isEmpty) {
-      await _ensureDirExists(newDir);
-      return newPath;
-    }
 
     AppLogger.i('发现旧版本图片数据，开始迁移...', 'DataMigration');
     AppLogger.i('从: $oldPath', 'DataMigration');

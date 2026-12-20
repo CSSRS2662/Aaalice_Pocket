@@ -8,6 +8,7 @@ import '../../core/utils/app_logger.dart';
 import '../../data/services/image_metadata_service.dart';
 import '../../data/services/metadata/metadata_cache_evictor.dart';
 import '../database/datasources/gallery_data_source.dart';
+import 'local_gallery_thumbnail_disk_cache.dart';
 
 /// 缓存层级类型
 enum CacheLayer {
@@ -47,6 +48,12 @@ class CacheStatistics {
   /// L3 数据库元数据记录数
   final int l3DatabaseMetadataCount;
 
+  /// L2 磁盘缩略图缓存文件数
+  final int thumbnailDiskCacheCount;
+
+  /// L2 磁盘缩略图缓存占用（字节数）
+  final int thumbnailDiskCacheBytes;
+
   /// 总缓存命中率（加权平均）
   final double totalHitRate;
 
@@ -64,6 +71,8 @@ class CacheStatistics {
     required this.l3DatabaseMetadataCount,
     required this.totalHitRate,
     required this.lastUpdated,
+    this.thumbnailDiskCacheCount = 0,
+    this.thumbnailDiskCacheBytes = 0,
   });
 
   /// 获取指定层级的缓存大小（字节数）
@@ -88,12 +97,13 @@ class CacheStatistics {
   int get totalEntryCount => l1MemorySize + l2HiveSize + l3DatabaseImageCount;
 
   /// 获取总缓存大小（字节数）
-  int get totalBytes => l1MemoryBytes + l2HiveBytes;
+  int get totalBytes => l1MemoryBytes + l2HiveBytes + thumbnailDiskCacheBytes;
 
   @override
   String toString() =>
       'CacheStatistics(L1: $l1MemorySize entries, ${(l1HitRate * 100).toStringAsFixed(1)}% hit, ${_formatBytes(l1MemoryBytes)}, '
       'L2: $l2HiveSize entries, ${(l2HitRate * 100).toStringAsFixed(1)}% hit, ${_formatBytes(l2HiveBytes)}, '
+      'Thumbs: $thumbnailDiskCacheCount files, ${_formatBytes(thumbnailDiskCacheBytes)}, '
       'DB: $l3DatabaseImageCount images, $l3DatabaseMetadataCount metadata, '
       'Total: ${(totalHitRate * 100).toStringAsFixed(1)}% hit, ${_formatBytes(totalBytes)})';
 
@@ -116,6 +126,8 @@ class CacheStatistics {
         'l2HiveBytes': l2HiveBytes,
         'l3DatabaseImageCount': l3DatabaseImageCount,
         'l3DatabaseMetadataCount': l3DatabaseMetadataCount,
+        'thumbnailDiskCacheCount': thumbnailDiskCacheCount,
+        'thumbnailDiskCacheBytes': thumbnailDiskCacheBytes,
         'totalHitRate': totalHitRate,
         'lastUpdated': lastUpdated.toIso8601String(),
       };
@@ -131,6 +143,8 @@ class CacheStatistics {
       l2HiveBytes: json['l2HiveBytes'] as int? ?? 0,
       l3DatabaseImageCount: json['l3DatabaseImageCount'] as int? ?? 0,
       l3DatabaseMetadataCount: json['l3DatabaseMetadataCount'] as int? ?? 0,
+      thumbnailDiskCacheCount: json['thumbnailDiskCacheCount'] as int? ?? 0,
+      thumbnailDiskCacheBytes: json['thumbnailDiskCacheBytes'] as int? ?? 0,
       totalHitRate: json['totalHitRate'] as double? ?? 0.0,
       lastUpdated: DateTime.tryParse(json['lastUpdated'] as String? ?? '') ??
           DateTime.now(),
@@ -219,10 +233,18 @@ class GalleryCacheManager {
   Future<void> clearAll() async {
     await clearL1MemoryCache();
     await clearL2HiveCache();
+    await clearThumbnailDiskCache();
     await clearL3DatabaseCache();
     _notifyCacheCleared();
     _invalidateStatisticsCache();
     AppLogger.i('All cache layers cleared', 'GalleryCacheManager');
+  }
+
+  /// 清除 L2 磁盘缩略图缓存
+  Future<void> clearThumbnailDiskCache() async {
+    await LocalGalleryThumbnailDiskCache.instance.clear();
+    _invalidateStatisticsCache();
+    AppLogger.i('L2 thumbnail disk cache cleared', 'GalleryCacheManager');
   }
 
   /// 清除 L1 内存缓存
@@ -309,6 +331,8 @@ class GalleryCacheManager {
     // 获取 L3 数据库统计
     final imageCount = await dataSource.countImages();
     final metadataCount = await _getMetadataCount(dataSource);
+    final thumbnailDiskStats = await LocalGalleryThumbnailDiskCache.instance
+        .statistics();
 
     // 计算总命中率（加权平均）
     final totalRequests = (l1HitRate > 0 ? l1Size / l1HitRate : 0) +
@@ -325,6 +349,8 @@ class GalleryCacheManager {
       l2HiveBytes: l2Bytes,
       l3DatabaseImageCount: imageCount,
       l3DatabaseMetadataCount: metadataCount,
+      thumbnailDiskCacheCount: thumbnailDiskStats.entryCount,
+      thumbnailDiskCacheBytes: thumbnailDiskStats.totalBytes,
       totalHitRate: totalHitRate.isFinite ? totalHitRate : 0.0,
       lastUpdated: DateTime.now(),
     );

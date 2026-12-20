@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../../core/cache/local_gallery_thumbnail_provider.dart';
 import '../../../core/utils/app_logger.dart';
@@ -15,6 +14,7 @@ import '../../../data/models/gallery/local_image_record.dart';
 import '../../../data/services/gallery/gallery_path_utils.dart';
 import '../../providers/grid_columns_provider.dart';
 import '../../providers/image_favorite_status_provider.dart';
+import '../../providers/image_generation_provider.dart';
 import '../../providers/krita/krita_bridge_notifier.dart';
 import '../../providers/local_gallery_provider.dart';
 import '../../providers/local_gallery_prompt_groups_provider.dart';
@@ -25,6 +25,7 @@ import '../../providers/selection_mode_provider.dart';
 import '../common/app_toast.dart';
 import '../../widgets/grouped_grid_view.dart';
 import '../../utils/image_detail_opener.dart';
+import '../../utils/local_gallery_metadata_resolver.dart';
 import 'local_image_card_3d.dart';
 import '../common/image_detail/image_detail_viewer.dart';
 import '../common/image_detail/image_detail_data.dart';
@@ -178,7 +179,6 @@ class _GenericGalleryContentViewState<T>
     with TickerProviderStateMixin {
   final Map<LocalGallerySourceIdentity, double> _aspectRatioCache = {};
   bool _showSkeleton = false;
-  final Set<int> _visibleIndices = {};
   late final AnimationController _emptyStateController;
   late final Animation<double> _emptyStateAnimation;
   bool _motionPreferenceInitialized = false;
@@ -325,34 +325,16 @@ class _GenericGalleryContentViewState<T>
       buildCard: (record) {
         final isSelected = selectionState.selectedIds.contains(record.path);
         final aspectRatio = _getCachedAspectRatio(record);
-        final index = state.groupedImages.indexOf(record);
-        final isVisible = _visibleIndices.contains(index);
 
         return CardDragSelectTarget(
           id: record.path,
-          child: VisibilityDetector(
-            key: ValueKey('grouped_visibility_${record.path}_$index'),
-            onVisibilityChanged: (visibilityInfo) {
-              final isNowVisible = visibilityInfo.visibleFraction > 0.05;
-              final wasVisible = _visibleIndices.contains(index);
-
-              if (isNowVisible != wasVisible && mounted) {
-                setState(() {
-                  if (isNowVisible) {
-                    _visibleIndices.add(index);
-                  } else {
-                    _visibleIndices.remove(index);
-                  }
-                });
-              }
-            },
+          child: RepaintBoundary(
             child: LocalImageCard3D(
+              key: ValueKey(record.path),
               record: record,
               width: widget.itemWidth,
               height: widget.itemWidth / aspectRatio,
               isSelected: isSelected,
-              isVisible: isVisible,
-              priority: isVisible ? 1 : 5,
               onTap: () {
                 if (selectionState.isActive) {
                   widget.onSelectionToggle?.call(record as T);
@@ -634,12 +616,17 @@ class LocalGalleryContentView extends ConsumerWidget {
         if (groupContext != null) navigator.pop();
       }
 
+      final generationState = container.read(imageGenerationNotifierProvider);
       ImageDetailOpener.showMultipleImmediate(
         viewerContext,
         images: images
             .map(
               (record) => LocalImageDetailData(
                 record,
+                fallbackMetadata: findHistoryMetadataForGalleryPath(
+                  generationState,
+                  record.path,
+                ),
                 getFavoriteStatus: (path) =>
                     container.read(
                       imageFavoriteStatusProvider,

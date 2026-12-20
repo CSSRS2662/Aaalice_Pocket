@@ -21,28 +21,44 @@ class AgentChatReadingPreferences extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mediaQuery = MediaQuery.of(context);
     final theme = Theme.of(context);
     final visualDensity = config.density == AgentChatDensity.compact
         ? const VisualDensity(horizontal: -1, vertical: -1)
         : VisualDensity.standard;
 
-    return MediaQuery(
-      data: mediaQuery.copyWith(
-        textScaler: _AgentReadingTextScaler(
-          mediaQuery.textScaler,
-          config.readingTextScale,
-          minimumFactor: desktop ? desktopBaselineScale : 0.8,
-        ),
-      ),
-      child: Theme(
-        data: theme.copyWith(visualDensity: visualDensity),
-        child: KeyedSubtree(
-          key: const ValueKey('agent-chat-reading-preferences'),
-          child: child,
-        ),
+    Widget content = Theme(
+      data: theme.copyWith(visualDensity: visualDensity),
+      child: KeyedSubtree(
+        key: const ValueKey('agent-chat-reading-preferences'),
+        child: child,
       ),
     );
+
+    final inheritedScaler = MediaQuery.textScalerOf(context);
+    final smallSample = inheritedScaler.scale(10) / 10;
+    final largeSample = inheritedScaler.scale(24) / 24;
+    final needsScalerOverride =
+        desktop ||
+        config.readingTextScale != 1.0 ||
+        smallSample < 0.8 ||
+        smallSample > 3.0 ||
+        largeSample < 0.8 ||
+        largeSample > 3.0;
+    if (needsScalerOverride) {
+      final mediaQuery = MediaQuery.of(context);
+      content = MediaQuery(
+        data: mediaQuery.copyWith(
+          textScaler: _AgentReadingTextScaler(
+            mediaQuery.textScaler,
+            config.readingTextScale,
+            minimumFactor: desktop ? desktopBaselineScale : 0.8,
+          ),
+        ),
+        child: content,
+      );
+    }
+
+    return content;
   }
 }
 

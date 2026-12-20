@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -32,7 +33,9 @@ void e5SearchWorker((SendPort, String) arguments) async {
     );
     final options = OrtSessionOptions()
       ..setIntraOpNumThreads(2)
-      ..setInterOpNumThreads(1);
+      ..setInterOpNumThreads(1)
+      ..setSessionGraphOptimizationLevel(GraphOptimizationLevel.ortEnableAll)
+      ..setSessionExecutionMode(OrtSessionExecutionMode.ortSequential);
     try {
       session = Platform.isWindows
           ? OrtSession.fromBuffer(
@@ -43,10 +46,29 @@ void e5SearchWorker((SendPort, String) arguments) async {
     } finally {
       options.release();
     }
+    final activeSession = session;
     reply.send(inbox.sendPort);
-    await for (final message in inbox) {
-      if (message == null) break;
-      final request = message as List;
+
+    // 最新请求覆盖队列：用户连续打字时自动丢弃积压的过期语义请求，只跑最新一条。
+    final done = Completer<void>();
+    List<dynamic>? pendingRequest;
+    var scheduled = false;
+    var shutdownRequested = false;
+
+    void processLatest() {
+      scheduled = false;
+      if (shutdownRequested) {
+        final dropped = pendingRequest;
+        pendingRequest = null;
+        if (dropped != null) {
+          (dropped[0] as SendPort).send(const <List<dynamic>>[]);
+        }
+        if (!done.isCompleted) done.complete();
+        return;
+      }
+      final request = pendingRequest;
+      pendingRequest = null;
+      if (request == null) return;
       final resultPort = request[0] as SendPort;
       try {
         final ids = tokenizer.encodeQuery(request[1] as String);
@@ -68,7 +90,7 @@ void e5SearchWorker((SendPort, String) arguments) async {
         List<OrtValue?>? outputs;
         final embedding = Float32List(dimension);
         try {
-          outputs = session.run(runOptions, inputs);
+          outputs = activeSession.run(runOptions, inputs);
           final hidden = (outputs.first!.value as List).first as List;
           for (final token in hidden) {
             final values = token as List;
@@ -105,6 +127,31 @@ void e5SearchWorker((SendPort, String) arguments) async {
         resultPort.send(error.toString());
       }
     }
+
+    inbox.listen((message) {
+      if (message == null) {
+        shutdownRequested = true;
+        final dropped = pendingRequest;
+        pendingRequest = null;
+        if (dropped != null) {
+          (dropped[0] as SendPort).send(const <List<dynamic>>[]);
+        }
+        if (!done.isCompleted) done.complete();
+        return;
+      }
+      final previous = pendingRequest;
+      pendingRequest = message as List;
+      if (previous != null) {
+        (previous[0] as SendPort).send(const <List<dynamic>>[]);
+      }
+      if (!scheduled) {
+        scheduled = true;
+        // 通过事件队列让出一次，把同一批次已送达 inbox 的更新请求合并后只执行最新一条。
+        Timer.run(processLatest);
+      }
+    });
+
+    await done.future;
   } catch (error) {
     reply.send(error.toString());
   } finally {

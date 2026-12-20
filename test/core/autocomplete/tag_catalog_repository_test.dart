@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nai_launcher/core/autocomplete/completion_models.dart';
+import 'package:nai_launcher/core/autocomplete/prompt_token_parser.dart';
 import 'package:nai_launcher/core/autocomplete/tag_catalog_repository.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -21,8 +22,9 @@ void main() {
     final db = native.sqlite3.open(path);
     db.execute('''
       CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT);
-      CREATE TABLE tags(id INTEGER PRIMARY KEY, name TEXT, category INTEGER, post_count INTEGER);
-      CREATE TABLE aliases(id INTEGER PRIMARY KEY, tag_id INTEGER, alias TEXT);
+      CREATE TABLE tags(id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE UNIQUE, category INTEGER, post_count INTEGER);
+      CREATE TABLE aliases(id INTEGER PRIMARY KEY, tag_id INTEGER, alias TEXT COLLATE NOCASE);
+      CREATE INDEX idx_aliases_alias ON aliases(alias COLLATE NOCASE);
       CREATE VIRTUAL TABLE tag_search USING fts5(term, search_key, tag_id UNINDEXED, kind UNINDEXED);
       CREATE TABLE zh_translations(tag TEXT PRIMARY KEY, zh_cn TEXT, mode INTEGER);
       INSERT INTO tags VALUES (1, 'blue_eyes', 0, 1000);
@@ -33,7 +35,20 @@ void main() {
       INSERT INTO tags VALUES (6, 'story_contributor', 9, 100);
       INSERT INTO tags VALUES (7, 'world_lore', 15, 80);
       INSERT INTO tags VALUES (8, 'painter_blue', 8, 700);
+      INSERT INTO tags VALUES (9, ':d', 0, 100);
+      INSERT INTO tags VALUES (10, ':o', 0, 150);
+      INSERT INTO tags VALUES (11, ':_%', 0, 80);
+      INSERT INTO tags VALUES (12, ':ab', 0, 60);
+      INSERT INTO tags VALUES (13, 'open_mouth', 0, 5000);
+      INSERT INTO tags VALUES (14, 'dance', 0, 5000);
+      INSERT INTO tags VALUES
+        (15, 'o_o', 0, 100), (16, 'o_looking', 1, 50), (17, 'a-10', 0, 70),
+        (18, 'a_10', 0, 90), (19, 'heart', 0, 200), (20, 'ಠ_ಠ', 0, 30);
       INSERT INTO aliases VALUES (1, 1, 'aqua_eyes');
+      INSERT INTO aliases VALUES (2, 5, ':opens');
+      INSERT INTO aliases VALUES (3, 9, ':dash');
+      INSERT INTO aliases VALUES (4, 8, ':painter');
+      INSERT INTO aliases VALUES (5, 13, 'm/m'), (6, 19, '<3');
       INSERT INTO tag_search VALUES ('blue_eyes', 'blue eyes', 1, 0);
       INSERT INTO tag_search VALUES ('aqua_eyes', 'aqua eyes', 1, 1);
       INSERT INTO tag_search VALUES ('blue_hair', 'blue hair', 2, 0);
@@ -43,6 +58,19 @@ void main() {
       INSERT INTO tag_search VALUES ('story_contributor', 'story contributor', 6, 0);
       INSERT INTO tag_search VALUES ('world_lore', 'world lore', 7, 0);
       INSERT INTO tag_search VALUES ('painter_blue', 'painter blue', 8, 0);
+      INSERT INTO tag_search VALUES (':d', ':d', 9, 0);
+      INSERT INTO tag_search VALUES (':o', ':o', 10, 0);
+      INSERT INTO tag_search VALUES (':_%', ':_%', 11, 0);
+      INSERT INTO tag_search VALUES (':ab', ':ab', 12, 0);
+      INSERT INTO tag_search VALUES ('open_mouth', 'open mouth', 13, 0);
+      INSERT INTO tag_search VALUES ('dance', 'dance', 14, 0);
+      INSERT INTO tag_search VALUES (':opens', ':opens', 5, 1);
+      INSERT INTO tag_search VALUES (':dash', ':dash', 9, 1);
+      INSERT INTO tag_search VALUES (':painter', ':painter', 8, 1);
+      INSERT INTO tag_search
+      SELECT name, replace(name, '_', ' '), id, 0 FROM tags WHERE id BETWEEN 15 AND 20;
+      INSERT INTO tag_search
+      SELECT alias, alias, tag_id, 1 FROM aliases WHERE id IN (5, 6);
       INSERT INTO zh_translations VALUES ('extra', '额外', 1);
       INSERT INTO zh_translations VALUES ('worst_quality', '最差质量', 0);
       INSERT INTO zh_translations VALUES ('no_socks', '未穿袜', 0);
@@ -82,6 +110,78 @@ void main() {
       expect(alias.single.matchedAlias, 'aqua_eyes');
       expect(alias.single.matchKind, CompletionMatchKind.aliasPrefix);
       expect(alias.single.aliases, ['aqua_eyes']);
+    },
+  );
+
+  test('preserves punctuation in emoticons and their aliases', () async {
+    final smile = await repository.search(
+      _query(':D', limit: CompletionResultLimits.all),
+    );
+    expect(smile.single.canonicalTag, ':d');
+    expect(smile.single.matchKind, CompletionMatchKind.englishExact);
+    final surprise = await repository.search(_query(':o'));
+    expect(surprise.map((row) => row.canonicalTag), [':o', 'species_wolf']);
+    expect(surprise.last.matchKind, CompletionMatchKind.aliasPrefix);
+    final quoted = await repository.search(_query('":D"":o"'));
+    expect(quoted, isEmpty);
+  });
+
+  test('honors punctuation in the middle and at the end of a tag', () async {
+    for (final (token, expected) in [
+      ('o_o', 'o_o'),
+      ('a-', 'a-10'),
+      ('a_', 'a_10'),
+      ('m/m', 'open_mouth'),
+      ('<3', 'heart'),
+      ('ಠ_ಠ', 'ಠ_ಠ'),
+    ]) {
+      final query = PromptTokenParser.parse(
+        text: token,
+        cursorPosition: token.length,
+        limit: CompletionResultLimits.all,
+        locale: 'en',
+      );
+      final matches = await repository.search(query);
+      expect(matches.map((row) => row.canonicalTag), [expected], reason: token);
+    }
+    expect(await repository.typedCategoryCounts(_query('o_')), {
+      TagCategory.general: 1,
+      TagCategory.artist: 1,
+    });
+    final artists = await repository.search(
+      _query('o_', categoryFilter: TagCategory.artist),
+    );
+    expect(artists.single.canonicalTag, 'o_looking');
+    expect(await repository.search(_query('d:')), isEmpty);
+  });
+
+  test('spaces still match normal tag words in either order', () async {
+    const text = 'hair blue';
+    final query = PromptTokenParser.parse(
+      text: text,
+      cursorPosition: text.length,
+      limit: 20,
+      locale: 'en',
+    );
+    expect((await repository.search(query)).single.canonicalTag, 'blue_hair');
+    expect(await repository.search(_query('hair_blue')), isEmpty);
+  });
+
+  test(
+    'symbol prefix counts deduplicate aliases and keep category filtering',
+    () async {
+      final counts = await repository.typedCategoryCounts(_query(':'));
+      expect(counts, {
+        TagCategory.general: 4,
+        TagCategory.artist: 1,
+        TagCategory.species: 1,
+      });
+      final artist = await repository.search(
+        _query(':', categoryFilter: TagCategory.artist),
+      );
+      expect(artist.single.canonicalTag, 'painter_blue');
+      final wildcard = await repository.search(_query(':_%'));
+      expect(wildcard.single.canonicalTag, ':_%');
     },
   );
 
@@ -135,7 +235,7 @@ void main() {
     expect(species.single.category, TagCategory.species);
     expect(contributor.single.category, TagCategory.contributor);
     expect(lore.single.category, TagCategory.lore);
-    expect(counts[TagCategory.general], 453);
+    expect(counts[TagCategory.general], 464);
     expect(counts[TagCategory.species], 1);
     expect(counts[TagCategory.contributor], 1);
     expect(counts[TagCategory.lore], 1);
@@ -161,6 +261,7 @@ void main() {
     expect(allArtists.map((candidate) => candidate.canonicalTag), [
       'painter_blue',
       'artist_blue',
+      'o_looking',
     ]);
     expect(matchingArtists.map((candidate) => candidate.canonicalTag), [
       'painter_blue',

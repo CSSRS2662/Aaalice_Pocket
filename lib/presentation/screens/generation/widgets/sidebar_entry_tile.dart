@@ -13,6 +13,7 @@ import '../../../themes/prompt_semantic_colors.dart';
 import '../../../widgets/common/app_toast.dart';
 import '../../../widgets/common/thumbnail_display.dart';
 import '../../../widgets/common/tile_action_button.dart';
+import '../../../widgets/prompt/fixed_tag_chip.dart';
 import '../../../widgets/tag_library/tag_library_entry_hover_preview.dart';
 
 typedef SidebarDragHandleBuilder = Widget Function(Widget child);
@@ -33,6 +34,7 @@ class SidebarEntryTile extends StatefulWidget {
     this.linkAnchor,
     this.libraryEntry,
     this.dragHandleBuilder,
+    this.styleRank,
   });
 
   final FixedTagEntry entry;
@@ -44,6 +46,7 @@ class SidebarEntryTile extends StatefulWidget {
   final Widget? linkAnchor;
   final TagLibraryEntry? libraryEntry;
   final SidebarDragHandleBuilder? dragHandleBuilder;
+  final int? styleRank;
 
   @override
   State<SidebarEntryTile> createState() => _SidebarEntryTileState();
@@ -165,11 +168,26 @@ class _SidebarEntryTileState extends State<SidebarEntryTile> {
   }
 
   Widget _buildCardContent(ThemeData theme) {
+    final styleRank = widget.styleRank;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_hasThumbnail)
-          Expanded(flex: 3, child: _buildThumbnail(widget.libraryEntry!)),
+          Expanded(
+            flex: 3,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _buildThumbnail(widget.libraryEntry!),
+                if (styleRank != null)
+                  PositionedDirectional(
+                    top: 6,
+                    end: 6,
+                    child: FixedTagRankBadge(rank: styleRank),
+                  ),
+              ],
+            ),
+          ),
         Expanded(
           flex: _hasThumbnail ? 5 : 1,
           child: Padding(
@@ -226,6 +244,7 @@ class _SidebarEntryTileState extends State<SidebarEntryTile> {
     required int maxLines,
     bool includeWeight = false,
   }) {
+    final styleRank = widget.styleRank;
     final foreground = widget.entry.enabled
         ? theme.colorScheme.onSurface
         : theme.colorScheme.onSurfaceVariant;
@@ -256,6 +275,10 @@ class _SidebarEntryTileState extends State<SidebarEntryTile> {
             if (includeWeight) ...[
               const SizedBox(width: 6),
               Flexible(child: _buildWeight(theme)),
+            ],
+            if (styleRank != null && !_hasThumbnail) ...[
+              const SizedBox(width: 4),
+              FixedTagRankBadge(rank: styleRank),
             ],
           ],
         ),

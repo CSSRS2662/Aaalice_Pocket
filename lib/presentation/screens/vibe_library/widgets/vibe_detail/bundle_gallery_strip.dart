@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:nai_launcher/core/utils/localization_extension.dart';
@@ -47,67 +46,58 @@ class BundleGalleryStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return ClipRRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: DesignTokens.glassBlurRadius,
-          sigmaY: DesignTokens.glassBlurRadius,
+    // 使用半透明静谧实色面替代 BackdropFilter，降低移动 GPU 离屏模糊开销。
+    return Container(
+      height: 100,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(alpha: 0.92),
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2),
+          ),
         ),
-        child: Container(
-          height: 100,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface.withValues(alpha: 0.6),
-            border: Border(
-              top: BorderSide(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2),
+      ),
+      child: Row(
+        children: [
+          // 左侧固定"使用全部"按钮
+          _buildUseAllButton(context, theme),
+
+          // 分隔线
+          Container(
+            width: 1,
+            height: 64,
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+          ),
+
+          // 横向子 vibe 列表
+          Expanded(
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: DesignTokens.spacingSm,
               ),
+              itemCount: vibeNames.length,
+              itemBuilder: _buildVibeItem,
             ),
           ),
-          child: Row(
-            children: [
-              // 左侧固定"使用全部"按钮
-              _buildUseAllButton(context, theme),
-
-              // 分隔线
-              Container(
-                width: 1,
-                height: 64,
-                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+          if (onLongPressSetCover != null) ...[
+            Container(
+              width: 1,
+              height: 64,
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: IconButton(
+                onPressed: selectedIndex >= 0
+                    ? () => onLongPressSetCover!(selectedIndex)
+                    : null,
+                tooltip: context.l10n.vibeDetail_setAsCover,
+                icon: const Icon(Icons.wallpaper_rounded),
               ),
-
-              // 横向子 vibe 列表
-              Expanded(
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: DesignTokens.spacingSm,
-                  ),
-                  itemCount: vibeNames.length,
-                  itemBuilder: _buildVibeItem,
-                ),
-              ),
-              if (onLongPressSetCover != null) ...[
-                Container(
-                  width: 1,
-                  height: 64,
-                  color: theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.3,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: IconButton(
-                    onPressed: selectedIndex >= 0
-                        ? () => onLongPressSetCover!(selectedIndex)
-                        : null,
-                    tooltip: context.l10n.vibeDetail_setAsCover,
-                    icon: const Icon(Icons.wallpaper_rounded),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+            ),
+          ],
+        ],
       ),
     );
   }

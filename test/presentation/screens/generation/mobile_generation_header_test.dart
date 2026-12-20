@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:nai_launcher/core/constants/api_constants.dart';
 import 'package:nai_launcher/core/constants/storage_keys.dart';
+import 'package:nai_launcher/core/network/nai_api_endpoint.dart';
 import 'package:nai_launcher/core/storage/local_storage_service.dart';
 import 'package:nai_launcher/data/models/image/image_params.dart';
 import 'package:nai_launcher/l10n/app_localizations.dart';
@@ -13,6 +14,7 @@ import 'package:nai_launcher/presentation/providers/image_generation_provider.da
 import 'package:nai_launcher/data/models/user/user_subscription.dart';
 import 'package:nai_launcher/presentation/providers/cost_estimate_provider.dart';
 import 'package:nai_launcher/presentation/providers/subscription_provider.dart';
+import 'package:nai_launcher/presentation/providers/third_party_wallet_balance_provider.dart';
 import 'package:nai_launcher/presentation/screens/generation/mobile_workbench/mobile_generation_header.dart';
 import 'package:nai_launcher/presentation/screens/generation/mobile_workbench/effort_gauge_icon.dart';
 import 'package:nai_launcher/presentation/widgets/anlas/anlas_icon.dart';
@@ -372,6 +374,50 @@ void main() {
       find.descendant(of: quota, matching: find.byType(AnlasIcon)),
       findsOneWidget,
     );
+  });
+
+  testWidgets('第三方胶囊只显示余额，查询不可用时显示短横线', (tester) async {
+    String? balance = '0.27';
+    final container = ProviderContainer(
+      overrides: [
+        thirdPartyWalletEndpointProvider.overrideWithValue(
+          const NaiApiEndpointConfig(
+            mainBaseUrl: 'https://example.test/v1',
+            imageBaseUrl: 'https://example.test/v1',
+          ),
+        ),
+        thirdPartyWalletBalanceProvider.overrideWith((ref) async => balance),
+      ],
+    );
+    addTearDown(container.dispose);
+    final quota = find.byKey(const ValueKey('generation-mobile-quota'));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _app(
+          const SizedBox(width: 88, child: MobileQuotaPill(textStyle: null)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: quota, matching: find.text('0.27')),
+      findsOneWidget,
+    );
+    expect(find.byType(AnlasIcon), findsNothing);
+    expect(
+      find.byKey(const ValueKey('generation-mobile-stamina-track')),
+      findsNothing,
+    );
+
+    balance = null;
+    await tester.tap(quota);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: quota, matching: find.text('-')),
+      findsOneWidget,
+    );
+    expect(tester.getSize(quota), const Size(88, 44));
   });
 
   testWidgets('体力五段按实际可用量填充并跟随主题，点胶囊刷新余额及查看详情', (tester) async {

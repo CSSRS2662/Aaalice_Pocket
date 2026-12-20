@@ -3,6 +3,7 @@ import '../../../selection/card_selection_scope.dart';
 import '../../../widgets/common/image_card_action.dart';
 import '../../../widgets/common/image_card_action_dispatch.dart';
 import '../../../widgets/common/image_card_batch_scope.dart';
+import '../../../widgets/common/scroll_to_top_button.dart';
 import '../services/generated_image_favorite.dart';
 import '../services/generated_image_reveal.dart';
 import '../services/generation_image_batch_actions.dart';
@@ -26,6 +27,7 @@ import '../../../adaptive/interaction_policy.dart';
 import '../../../providers/layout_state_provider.dart';
 import '../../../providers/tag_library_page_provider.dart';
 
+import '../../../../data/models/image/image_stream_chunk.dart';
 import '../../../../data/services/image_metadata_service.dart';
 import '../../../providers/generation/generation_params_selectors.dart';
 import '../../../providers/generation/preview_selection_provider.dart';
@@ -43,6 +45,7 @@ import '../../../providers/share_image_settings_provider.dart';
 import '../../../providers/copy_drag_watermark_provider.dart';
 import '../../../services/image_workflow_launcher.dart';
 import '../../../services/image_metadata_import_workflow.dart';
+import '../../../widgets/app_branch_visibility.dart';
 import '../../../widgets/common/app_toast.dart';
 import '../../../widgets/common/image_detail/file_image_detail_data.dart';
 import '../../../widgets/common/image_detail/image_detail_data.dart';
@@ -91,6 +94,7 @@ class HistoryPanel extends ConsumerStatefulWidget {
     this.onClose,
     this.onCollapse,
     this.embedded = false,
+    this.presentationProvider,
     this.viewportOffset,
     this.sharePreparationService,
   });
@@ -103,10 +107,27 @@ class HistoryPanel extends ConsumerStatefulWidget {
 
   /// 嵌入模式：隐藏自带标题行，由外层 Tab 栏承担标题职责。
   final bool embedded;
+  final ProviderListenable<ImageGenerationState>? presentationProvider;
   final OwnedViewportOffset? viewportOffset;
 
   @override
   ConsumerState<HistoryPanel> createState() => _HistoryPanelState();
+}
+
+typedef _HistoryPanelStructure = ({
+  GenerationPanelImages panelImages,
+  bool isGenerating,
+  int? batchWidth,
+  int? batchHeight,
+  int visibleStreamSlotCount,
+  Map<String, StreamPreviewFrame> completionPreviews,
+});
+
+extension _HistoryPanelStructureAccess on _HistoryPanelStructure {
+  List<GeneratedImage> get history => panelImages.history;
+  List<GeneratedImage> get currentImages => panelImages.currentImages;
+  List<GeneratedImage> get selectableMergedImages =>
+      panelImages.selectableMergedImages;
 }
 
 class _HistoryPanelState extends ConsumerState<HistoryPanel> {
@@ -168,10 +189,31 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
     setState(() {});
   }
 
+  ProviderListenable<ImageGenerationState> get _presentationProvider =>
+      widget.presentationProvider ?? imageGenerationNotifierProvider;
+
+  _HistoryPanelStructure _selectHistoryStructure(ImageGenerationState state) {
+    final completedCount = state.currentImages.length;
+    var visibleSlots = 0;
+    for (final slot in state.streamPreviewSlots) {
+      if (slot.imageNumber > completedCount) visibleSlots++;
+    }
+    return (
+      panelImages: state.panelImages,
+      isGenerating: state.isGenerating,
+      batchWidth: state.batchWidth,
+      batchHeight: state.batchHeight,
+      visibleStreamSlotCount: visibleSlots,
+      completionPreviews: state.completionPreviews,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    // 面板自身渲染流式预览卡片，字段投影覆盖不到，只能整状态订阅。
-    final state = ref.watch(imageGenerationNotifierProvider);
+    // 面板主体只订阅结构性字段；流式预览帧下沉到单个槽位叶子组件，并在隐藏时暂停订阅。
+    final state = ref.watch(
+      _presentationProvider.select(_selectHistoryStructure),
+    );
     final selection = ref.watch(generationImageCardSelectionProvider);
     _favoriteStatus = ref.watch(imageFavoriteStatusProvider);
     ref.watch(copyDragWatermarkProvider);
@@ -484,19 +526,24 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
   }
 
   /// 获取所有可选择的图像（当前批次已完成 + 去重后的历史）
-  List<GeneratedImage> _getAllSelectableImages(ImageGenerationState state) {
+  List<GeneratedImage> _getAllSelectableImages(_HistoryPanelStructure state) {
     return state.selectableMergedImages;
   }
 
   /// 判断是否有当前正在生成的图像
-  bool _hasCurrentGeneration(ImageGenerationState state) {
+  bool _hasCurrentGeneration(_HistoryPanelStructure state) {
     return state.isGenerating || state.currentImages.isNotEmpty;
   }
 
+  bool get _supportsDragOutPreparation =>
+      PlatformCapabilities.current.supportsExternalFileDrop ||
+      widget.sharePreparationService != null;
+
   void _scheduleSharePreparationMaintenance(
-    ImageGenerationState state,
+    _HistoryPanelStructure state,
     bool stripMetadata,
   ) {
+    if (!_supportsDragOutPreparation) return;
     final images = _getAllSelectableImages(state);
     final imageIds = images.map((image) => image.id).toSet();
     final maintenanceKey =
@@ -555,16 +602,19 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
       _historyScrollIdleTimer = Timer(const Duration(milliseconds: 250), () {
         if (!mounted) return;
         _setHistoryScrolling(false);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _isHistoryScrolling) return;
-          RendererBinding.instance.mouseTracker.updateAllDevices();
-        });
+        if (context.interactionPolicy.precisePointerAvailable) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _isHistoryScrolling) return;
+            RendererBinding.instance.mouseTracker.updateAllDevices();
+          });
+        }
+        if (!_supportsDragOutPreparation) return;
         final currentState = ref.read(imageGenerationNotifierProvider);
         final currentStripMetadata = ref
             .read(shareImageSettingsProvider)
             .effectiveStripMetadataForCopyAndDrag;
         _scheduleHistoryPreheat(
-          _getAllSelectableImages(currentState),
+          currentState.selectableMergedImages,
           currentStripMetadata,
           delay: const Duration(milliseconds: 150),
         );
@@ -580,6 +630,9 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
     Duration delay = const Duration(milliseconds: 600),
   }) {
     _historyPreheatTimer?.cancel();
+    if (!_supportsDragOutPreparation) {
+      return;
+    }
     final draggableImages = images.where((image) => image.canDrag).toList();
     if (draggableImages.isEmpty) {
       return;
@@ -624,7 +677,7 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
   }
 
   void _scheduleHoverPreheat(GeneratedImage image, bool stripMetadata) {
-    if (!image.canDrag) {
+    if (!_supportsDragOutPreparation || !image.canDrag) {
       return;
     }
 
@@ -660,29 +713,20 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
     };
   }
 
-  List<StreamPreviewSlot> _visibleStreamPreviewSlots(
-    ImageGenerationState state,
-  ) {
-    final completedCount = state.currentImages.length;
-    return [
-      for (final slot in state.streamPreviewSlots)
-        if (slot.imageNumber > completedCount) slot,
-    ]..sort((a, b) => a.imageNumber.compareTo(b.imageNumber));
-  }
-
   /// 计算当前生成区块的项目数
-  int _getCurrentGenerationCount(ImageGenerationState state) {
+  int _getCurrentGenerationCount(_HistoryPanelStructure state) {
     if (!_hasCurrentGeneration(state)) return 0;
     int count = state.currentImages.length;
     if (state.isGenerating) {
-      final previewSlotCount = _visibleStreamPreviewSlots(state).length;
-      count += previewSlotCount > 0 ? previewSlotCount : 1;
+      count += state.visibleStreamSlotCount > 0
+          ? state.visibleStreamSlotCount
+          : 1;
     }
     return count;
   }
 
   Widget _buildHistoryGrid(
-    ImageGenerationState state,
+    _HistoryPanelStructure state,
     ThemeData theme,
     WidgetRef ref, {
     required bool stripMetadata,
@@ -769,11 +813,14 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
         final retainedIds = slotImageIds.whereType<String>().toSet();
         _imageKeys.removeWhere((id, _) => !retainedIds.contains(id));
 
-        return NotificationListener<ScrollNotification>(
-          onNotification: (notification) =>
-              _handleHistoryScrollNotification(notification, stripMetadata),
-          child: CardDragSelect(
-            child: GridView.builder(
+        return ScrollToTopOverlay(
+          controller: _scrollController,
+          buttonKey: const ValueKey('history-scroll-to-top'),
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) =>
+                _handleHistoryScrollNotification(notification, stripMetadata),
+            child: CardDragSelect(
+              child: GridView.builder(
               key: const ValueKey('generation-history-masonry'),
               controller: _scrollController,
               padding: const EdgeInsets.all(_historySpacing),
@@ -1042,6 +1089,7 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
               },
             ),
           ),
+        ),
         );
       },
     );
@@ -1054,7 +1102,7 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
     required bool stripMetadata,
     required Widget Function(bool dragPreparationReady) childBuilder,
   }) {
-    if (!image.canDrag) {
+    if (!image.canDrag || !_supportsDragOutPreparation) {
       return childBuilder(true);
     }
 
@@ -1094,7 +1142,7 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
   Widget _buildCurrentGenerationItem(
     BuildContext context,
     int index,
-    ImageGenerationState state,
+    _HistoryPanelStructure state,
     int imageWidth,
     int imageHeight, {
     required bool stripMetadata,
@@ -1235,42 +1283,19 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
 
     if (state.isGenerating) {
       final generationIndex = index - completedImages.length;
-      final previewSlots = _visibleStreamPreviewSlots(state);
-
-      if (previewSlots.isNotEmpty && generationIndex < previewSlots.length) {
-        final slot = previewSlots[generationIndex];
-        return SelectableImageCard(
-          isGenerating: true,
-          currentImage: slot.imageNumber,
-          totalImages: slot.totalImages,
-          retryAttempt: slot.retryAttempt,
-          maxRetries: slot.maxRetries,
-          progress: slot.progress,
-          streamPreview: slot.previewBytes,
-          focusedPreviewPlacement: slot.focusedPreviewPlacement,
-          imageWidth: imageWidth,
-          imageHeight: imageHeight,
-          enableSelection: false,
-          enableContextMenu: false,
-        );
+      if (state.visibleStreamSlotCount == 0 && generationIndex > 0) {
+        return const SizedBox.shrink();
       }
-
-      if (previewSlots.isEmpty && generationIndex == 0) {
-        return SelectableImageCard(
-          isGenerating: true,
-          currentImage: state.currentImage,
-          totalImages: state.totalImages,
-          retryAttempt: state.retryAttempt,
-          maxRetries: state.maxRetries,
-          progress: state.progress,
-          streamPreview: state.streamPreview,
-          focusedPreviewPlacement: state.focusedPreviewPlacement,
-          imageWidth: imageWidth,
-          imageHeight: imageHeight,
-          enableSelection: false,
-          enableContextMenu: false,
-        );
+      if (state.visibleStreamSlotCount > 0 &&
+          generationIndex >= state.visibleStreamSlotCount) {
+        return const SizedBox.shrink();
       }
+      return _HistoryStreamingSlotCard(
+        presentationProvider: _presentationProvider,
+        generationIndex: generationIndex,
+        imageWidth: imageWidth,
+        imageHeight: imageHeight,
+      );
     }
 
     return const SizedBox.shrink();
@@ -1473,7 +1498,7 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
 
   Widget _buildBottomActions(
     BuildContext context,
-    ImageGenerationState state,
+    _HistoryPanelStructure state,
     ThemeData theme,
   ) => Builder(
     builder: (context) {
@@ -1672,5 +1697,94 @@ class _HistoryPanelState extends ConsumerState<HistoryPanel> {
         _selection.clearSelection();
       });
     }
+  }
+}
+
+/// 历史面板中单个生成中槽位的叶子订阅：处于隐藏页签/分支时暂停订阅流式帧，
+/// 避免离屏解码与整表瀑布流重算，切回历史页签时立即恢复最新帧。
+class _HistoryStreamingSlotCard extends ConsumerWidget {
+  const _HistoryStreamingSlotCard({
+    required this.presentationProvider,
+    required this.generationIndex,
+    required this.imageWidth,
+    required this.imageHeight,
+  });
+
+  final ProviderListenable<ImageGenerationState> presentationProvider;
+  final int generationIndex;
+  final int imageWidth;
+  final int imageHeight;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isVisible =
+        AppBranchVisibility.of(context) && TickerMode.valuesOf(context).enabled;
+    if (!isVisible) {
+      return const SizedBox.shrink();
+    }
+
+    final slotData = ref.watch(
+      presentationProvider.select((state) {
+        final completedCount = state.currentImages.length;
+        final previewSlots = [
+          for (final slot in state.streamPreviewSlots)
+            if (slot.imageNumber > completedCount) slot,
+        ]..sort((a, b) => a.imageNumber.compareTo(b.imageNumber));
+        if (previewSlots.isNotEmpty && generationIndex < previewSlots.length) {
+          final slot = previewSlots[generationIndex];
+          return (
+            valid: true,
+            currentImage: slot.imageNumber,
+            totalImages: slot.totalImages,
+            retryAttempt: slot.retryAttempt,
+            maxRetries: slot.maxRetries,
+            progress: slot.progress,
+            streamPreview: slot.previewBytes,
+            focusedPreviewPlacement: slot.focusedPreviewPlacement,
+          );
+        }
+        if (previewSlots.isEmpty && generationIndex == 0) {
+          return (
+            valid: true,
+            currentImage: state.currentImage,
+            totalImages: state.totalImages,
+            retryAttempt: state.retryAttempt,
+            maxRetries: state.maxRetries,
+            progress: state.progress,
+            streamPreview: state.streamPreview,
+            focusedPreviewPlacement: state.focusedPreviewPlacement,
+          );
+        }
+        return (
+          valid: false,
+          currentImage: 0,
+          totalImages: 0,
+          retryAttempt: 0,
+          maxRetries: 0,
+          progress: 0.0,
+          streamPreview: null,
+          focusedPreviewPlacement: null,
+        );
+      }),
+    );
+
+    if (!slotData.valid) {
+      return const SizedBox.shrink();
+    }
+
+    return SelectableImageCard(
+      isGenerating: true,
+      currentImage: slotData.currentImage,
+      totalImages: slotData.totalImages,
+      retryAttempt: slotData.retryAttempt,
+      maxRetries: slotData.maxRetries,
+      progress: slotData.progress,
+      streamPreview: slotData.streamPreview,
+      focusedPreviewPlacement: slotData.focusedPreviewPlacement,
+      imageWidth: imageWidth,
+      imageHeight: imageHeight,
+      enableSelection: false,
+      enableContextMenu: false,
+    );
   }
 }

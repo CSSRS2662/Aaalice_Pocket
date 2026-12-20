@@ -64,6 +64,7 @@ final lexicalSearchIndexProvider = Provider<LexicalSearchIndex>((ref) {
   Future<String>? catalogVersion;
   Future<Uint8List>? ameBytes;
   Future<Uint8List?>? pocketBytes;
+  Future<String>? supportDirPath;
   final index = LexicalSearchIndex(
     resolveSources: () async {
       try {
@@ -71,9 +72,10 @@ final lexicalSearchIndexProvider = Provider<LexicalSearchIndex>((ref) {
         await dictionary.initialize().catchError((_) {});
         await AssetDatabaseManager.initialize();
         final (pinyin, words) = await assets.bytes();
-        final directory = await getApplicationSupportDirectory();
+        final directoryPath = await (supportDirPath ??=
+            getApplicationSupportDirectory().then((dir) => dir.path));
         return LexicalIndexSources(
-          indexPath: p.join(directory.path, 'autocomplete', 'lexical_index.db'),
+          indexPath: p.join(directoryPath, 'autocomplete', 'lexical_index.db'),
           catalogPath: AssetDatabaseManager.instance.tagCatalogDbPath,
           catalogVersion: await (catalogVersion ??= _catalogVersion()),
           ameLexiconGz: await (ameBytes ??= _assetBytes(AmeZhLexicon.assetKey)),
@@ -89,6 +91,7 @@ final lexicalSearchIndexProvider = Provider<LexicalSearchIndex>((ref) {
         catalogVersion = null;
         ameBytes = null;
         pocketBytes = null;
+        supportDirPath = null;
         return null;
       }
     },

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import '../../../core/agent/agent.dart';
@@ -22,12 +23,85 @@ class AgentChatEventController {
        _writeState = writeState,
        _isMounted = isMounted;
 
+  static const Duration _streamUpdateInterval = Duration(milliseconds: 50);
+
   final AgentChatSessionController _sessionController;
   final AgentToolPermissionController _permissionController;
   final AgentChatState Function() _readState;
   final void Function(AgentChatState) _writeState;
   final bool Function() _isMounted;
   final Queue<_AgentRunTurnContext> _runContexts = Queue();
+  Timer? _streamFlushTimer;
+  AssistantMessage? _pendingStreamingMessage;
+  AgentChatWorkPhase? _pendingWorkPhase;
+  DateTime? _lastStreamEmitAt;
+
+  void _discardPendingStreamDelta() {
+    _streamFlushTimer?.cancel();
+    _streamFlushTimer = null;
+    _pendingStreamingMessage = null;
+    _pendingWorkPhase = null;
+  }
+
+  void _flushPendingStreamDelta() {
+    _streamFlushTimer?.cancel();
+    _streamFlushTimer = null;
+    final pendingMessage = _pendingStreamingMessage;
+    final pendingPhase = _pendingWorkPhase;
+    _pendingStreamingMessage = null;
+    _pendingWorkPhase = null;
+    if (pendingMessage == null || pendingPhase == null || !_isMounted()) {
+      return;
+    }
+    _lastStreamEmitAt = DateTime.now();
+    _writeState(
+      _readState().copyWith(
+        streamingMessage: pendingMessage,
+        workPhase: pendingPhase,
+      ),
+    );
+  }
+
+  void _enqueueStreamDelta(
+    AssistantMessage partial,
+    AgentChatWorkPhase phase,
+  ) {
+    final now = DateTime.now();
+    final lastEmit = _lastStreamEmitAt;
+    final currentPhase = _readState().workPhase;
+    final elapsed = lastEmit == null ? null : now.difference(lastEmit);
+    if (_streamFlushTimer == null &&
+        (elapsed == null ||
+            elapsed >= _streamUpdateInterval ||
+            currentPhase != phase)) {
+      _pendingStreamingMessage = null;
+      _pendingWorkPhase = null;
+      _lastStreamEmitAt = now;
+      _writeState(
+        _readState().copyWith(
+          streamingMessage: partial,
+          workPhase: phase,
+        ),
+      );
+      return;
+    }
+    _pendingStreamingMessage = partial;
+    _pendingWorkPhase = phase;
+    if (_streamFlushTimer == null) {
+      final remaining = elapsed == null
+          ? _streamUpdateInterval
+          : _streamUpdateInterval - elapsed;
+      _streamFlushTimer = Timer(
+        remaining > Duration.zero ? remaining : Duration.zero,
+        _flushPendingStreamDelta,
+      );
+    }
+  }
+
+  void dispose() {
+    _discardPendingStreamDelta();
+    _lastStreamEmitAt = null;
+  }
 
   _AgentRunTurnContext? get _currentRunContext =>
       _runContexts.isEmpty ? null : _runContexts.last;
@@ -48,6 +122,8 @@ class AgentChatEventController {
           _runContexts.add(_AgentRunTurnContext(turnId));
         }
       case AgentEventMessageStart():
+        _discardPendingStreamDelta();
+        _lastStreamEmitAt = null;
         if (event.message is AssistantMessage) {
           _writeState(
             _readState().copyWith(
@@ -59,17 +135,16 @@ class AgentChatEventController {
       case AgentEventMessageUpdate():
         final update = event.assistantMessageEvent;
         if (update is AmTextDelta || update is AmThinkingDelta) {
-          final partial = update.partial;
-          _writeState(
-            _readState().copyWith(
-              streamingMessage: partial,
-              workPhase: update is AmThinkingDelta
-                  ? AgentChatWorkPhase.thinking
-                  : AgentChatWorkPhase.responding,
-            ),
+          _enqueueStreamDelta(
+            update.partial,
+            update is AmThinkingDelta
+                ? AgentChatWorkPhase.thinking
+                : AgentChatWorkPhase.responding,
           );
         }
       case AgentEventMessageEnd():
+        _discardPendingStreamDelta();
+        _lastStreamEmitAt = null;
         final message = event.message;
         final shouldPersist =
             message is! AssistantMessage ||
@@ -121,6 +196,7 @@ class AgentChatEventController {
           ),
         );
       case AgentEventToolExecutionStart():
+        _flushPendingStreamDelta();
         final args = event.args;
         final normalizedArgs = args is Map<String, dynamic>
             ? args
@@ -189,6 +265,7 @@ class AgentChatEventController {
           ),
         );
       case AgentEventAgentEnd():
+        _flushPendingStreamDelta();
         final runContext = _runContexts.isEmpty ? null : _runContexts.first;
         final turnId = runContext?.currentTurnId ?? runContext?.lastTurnId;
         AssistantMessage? lastAssistant;
@@ -231,6 +308,7 @@ class AgentChatEventController {
           ),
         );
       case AgentEventTurnEnd():
+        _flushPendingStreamDelta();
         final message = event.message;
         // A Pi run operation spans the complete Agent lifecycle. Individual
         // assistant turns may still be followed by steering, tools, or

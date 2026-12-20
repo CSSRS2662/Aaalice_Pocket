@@ -173,10 +173,14 @@ class QueueSettings {
 /// - 失败处理策略
 @Riverpod(keepAlive: true)
 class QueueExecutionNotifier extends _$QueueExecutionNotifier {
+  static const int _maxConsecutiveAutoRetryCycles = 3;
+  static const Duration _maxRetryBackoff = Duration(seconds: 30);
+
   late final QueueStateStorage _stateStorage;
   bool _generationTriggerPending = false;
   Future<void> _pendingStateWrite = Future.value();
   int _executionRevision = 0;
+  int _consecutiveAutoRetryCycles = 0;
 
   @override
   QueueExecutionState build() {
@@ -405,6 +409,7 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
       return;
     }
 
+    _consecutiveAutoRetryCycles = 0;
     final firstTask = queueState.tasks.first;
     if (state.currentTaskId == null || state.currentTaskId != firstTask.id) {
       _processNextTask();
@@ -438,6 +443,7 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
       return QueueStartResult.busy;
     }
 
+    _consecutiveAutoRetryCycles = 0;
     prepareNextTask();
     _triggerAutoGenerate();
     return QueueStartResult.started;
@@ -536,6 +542,14 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
       if (ref.read(imageGenerationNotifierProvider).isBusy ||
           (PlatformCapabilities.current.supportsKritaBridge &&
               ref.read(kritaBridgeNotifierProvider).isBridgeGenerating)) {
+        if (_foreground != null) {
+          AppLogger.w(
+            'Queue paused because another generation is already active',
+            'QueueExecution',
+          );
+          state = state.copyWith(status: QueueExecutionStatus.paused);
+          await _saveToStorage();
+        }
         return;
       }
 
@@ -548,7 +562,10 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
           break;
         }
       }
-      if (task == null) return;
+      if (task == null) {
+        _processNextTask();
+        return;
+      }
       final snapshot = task.generationSnapshot;
       final batchSizeOverride = snapshot == null
           ? null
@@ -595,6 +612,20 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
                 contextCrop: queuedFocused.contextCrop,
               ),
       );
+
+      // generate() 若在进入 generating 前提前返回（例如登录失效、分辨率预检失败），
+      // 不会触发 generating -> error 监听；主动暂停以释放 Android 前台服务与唤醒锁。
+      if (!_disposed &&
+          state.status == QueueExecutionStatus.ready &&
+          state.currentTaskId == task.id &&
+          !ref.read(imageGenerationNotifierProvider).isBusy) {
+        AppLogger.w(
+          'Queue task ${task.id} did not enter generating state; pausing queue',
+          'QueueExecution',
+        );
+        state = state.copyWith(status: QueueExecutionStatus.paused);
+        await _saveToStorage();
+      }
     } on FormatException catch (error, stackTrace) {
       final taskId = state.currentTaskId;
       AppLogger.e(
@@ -642,6 +673,7 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
   Future<void> stopExecution() async {
     _executionRevision++;
     _generationTriggerPending = false;
+    _consecutiveAutoRetryCycles = 0;
     final currentTaskId = state.currentTaskId;
     state = state.copyWith(
       status: QueueExecutionStatus.idle,
@@ -764,6 +796,7 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
       return;
     }
 
+    _consecutiveAutoRetryCycles = 0;
     state = state.copyWith(
       completedCount: state.completedCount + 1,
       retryCount: 0,
@@ -787,17 +820,29 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
 
   /// 任务错误处理
   Future<void> _onTaskError() async {
+    final revision = _executionRevision;
     final settings = _getSettings();
 
     if (state.retryCount < settings.retryCount) {
+      final nextRetry = state.retryCount + 1;
       // 重试
-      state = state.copyWith(retryCount: state.retryCount + 1);
+      state = state.copyWith(retryCount: nextRetry);
 
-      // 等待重试间隔
-      await Future.delayed(settings.retryInterval);
+      // 指数退避等待重试间隔（最高 30s），避免断网或限流时持续唤醒射频与 CPU
+      final backoffDelay = _computeRetryBackoff(
+        settings.retryInterval,
+        nextRetry,
+      );
+      if (backoffDelay > Duration.zero) {
+        await Future.delayed(backoffDelay);
+      }
 
       // 检查是否仍在运行或暂停
-      if (state.status != QueueExecutionStatus.running) return;
+      if (_disposed ||
+          revision != _executionRevision ||
+          state.status != QueueExecutionStatus.running) {
+        return;
+      }
 
       // 重新设置为 ready 状态，等待用户再次点击或自动执行
       state = state.copyWith(status: QueueExecutionStatus.ready);
@@ -807,6 +852,15 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
       // 超过重试次数，根据策略处理
       await _handleFailedTask();
     }
+  }
+
+  static Duration _computeRetryBackoff(Duration baseInterval, int attempt) {
+    if (baseInterval <= Duration.zero) return Duration.zero;
+    final multiplier = 1 << (attempt - 1).clamp(0, 4);
+    final raw = Duration(
+      microseconds: baseInterval.inMicroseconds * multiplier,
+    );
+    return raw > _maxRetryBackoff ? _maxRetryBackoff : raw;
   }
 
   /// 同一份任务参数必然再次失败时直接结算，原因留在任务上供失败池查看
@@ -871,6 +925,36 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
             errorMessage: null,
           ),
         );
+        _consecutiveAutoRetryCycles++;
+        if (_consecutiveAutoRetryCycles >= _maxConsecutiveAutoRetryCycles) {
+          AppLogger.w(
+            'Queue auto-paused after $_consecutiveAutoRetryCycles consecutive failed auto-retry cycles',
+            'QueueExecution',
+          );
+          state = state.copyWith(
+            status: QueueExecutionStatus.paused,
+            clearCurrentTaskId: true,
+            failedCount: state.failedCount + 1,
+            failedTaskIds: [...state.failedTaskIds, currentTaskId],
+            retryCount: 0,
+          );
+          await _saveToStorage();
+          return;
+        }
+        final retryInterval = _getSettings().retryInterval;
+        if (retryInterval > Duration.zero) {
+          final revision = _executionRevision;
+          final delay = _computeRetryBackoff(
+            retryInterval,
+            _consecutiveAutoRetryCycles,
+          );
+          await Future.delayed(delay);
+          if (_disposed ||
+              revision != _executionRevision ||
+              state.status != QueueExecutionStatus.running) {
+            return;
+          }
+        }
         break;
 
       case FailureHandlingStrategy.skip:
@@ -980,12 +1064,14 @@ class QueueExecutionNotifier extends _$QueueExecutionNotifier {
 
   /// 重置执行状态
   void reset() {
+    _consecutiveAutoRetryCycles = 0;
     state = const QueueExecutionState();
     _saveToStorage();
   }
 
   /// 开始新的执行会话
   void startNewSession() {
+    _consecutiveAutoRetryCycles = 0;
     final queueState = ref.read(replicationQueueNotifierProvider);
     state = state.copyWith(
       completedCount: 0,

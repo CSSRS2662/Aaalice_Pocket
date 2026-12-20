@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:image/image.dart' as img;
+import 'package:nai_launcher/core/storage/local_storage_service.dart';
 import 'package:nai_launcher/core/utils/image_save_utils.dart';
 import 'package:nai_launcher/data/models/fixed_tag/fixed_tag_entry.dart';
 import 'package:nai_launcher/data/models/fixed_tag/fixed_tag_usage_snapshot.dart';
@@ -19,6 +20,8 @@ import 'package:nai_launcher/l10n/app_localizations.dart';
 import 'package:nai_launcher/presentation/services/image_metadata_import_workflow.dart';
 import 'package:nai_launcher/presentation/services/mobile_image_metadata_importer.dart';
 import 'package:nai_launcher/presentation/utils/fixed_tag_import_resolution.dart';
+
+import '../../helpers/memory_local_storage.dart';
 
 void main() {
   testWidgets('system picker cancellation stops without processing', (
@@ -128,6 +131,85 @@ void main() {
 
     expect(applied, isFalse);
     expect(reports, isEmpty);
+  });
+
+  testWidgets('confirmed generation choices carry over to other images', (
+    tester,
+  ) async {
+    final storage = MemoryLocalStorage();
+    final applied = <MetadataImportOptions>[];
+    final workflow = ImageMetadataImportWorkflow(
+      metadataApplier: (read, metadata, options, l10n) async {
+        applied.add(options);
+        return options.selectedCountFor(metadata);
+      },
+      resultReporter: (_, _, _) {},
+    );
+    const first = NaiImageMetadata(prompt: 'forest', seed: 123, steps: 28);
+    const withoutSeed = NaiImageMetadata(prompt: 'lake', steps: 20);
+    const next = NaiImageMetadata(prompt: 'mountain', seed: 456, steps: 24);
+    var metadata = first;
+    await _pumpAction(
+      tester,
+      storage: storage,
+      action: (context, ref) => workflow.run(
+        context: context,
+        read: ref.read,
+        metadata: metadata,
+        openGenerationPage: false,
+      ),
+    );
+
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder.hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    final seed = find.widgetWithText(FilterChip, 'Seed');
+    final prompt = find.widgetWithText(CheckboxListTile, 'Main Prompt');
+    final open = find.text('run');
+    final confirm = find.widgetWithText(FilledButton, 'Confirm');
+    final optionsList = find.descendant(
+      of: find.byKey(const Key('metadata-import-options-list')),
+      matching: find.byType(Scrollable),
+    );
+
+    Future<void> reveal(Finder finder) async {
+      await tester.scrollUntilVisible(finder, 120, scrollable: optionsList);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(open);
+    await tap(prompt);
+    await reveal(seed);
+    expect(tester.widget<FilterChip>(seed).selected, isTrue);
+    await tap(seed);
+    await tap(confirm);
+    expect(applied.single.importSeed, isFalse);
+    expect(applied.single.importPrompt, isFalse);
+    expect(applied.single.importSteps, isTrue);
+
+    metadata = withoutSeed;
+    await tap(open);
+    expect(tester.widget<CheckboxListTile>(prompt).value, isTrue);
+    await reveal(find.widgetWithText(FilterChip, 'Steps'));
+    expect(seed, findsNothing);
+    await tap(confirm);
+
+    metadata = next;
+    await tap(open);
+    await reveal(seed);
+    expect(tester.widget<FilterChip>(seed).selected, isFalse);
+    await tap(seed);
+    await tap(find.widgetWithText(TextButton, 'Cancel'));
+    expect(applied, hasLength(2));
+
+    await tap(open);
+    await reveal(seed);
+    expect(tester.widget<FilterChip>(seed).selected, isFalse);
+    await tap(confirm);
+    expect(applied.last.importPrompt, isTrue);
+    expect(applied.last.importSeed, isFalse);
   });
 
   testWidgets('zero applied parameters reports noParametersSelected', (
@@ -266,9 +348,14 @@ typedef _TestAction =
 Future<void> _pumpAction(
   WidgetTester tester, {
   required _TestAction action,
+  LocalStorageService? storage,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [
+        if (storage != null)
+          localStorageServiceProvider.overrideWithValue(storage),
+      ],
       child: MaterialApp(
         locale: const Locale('en'),
         supportedLocales: AppLocalizations.supportedLocales,

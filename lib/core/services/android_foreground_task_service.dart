@@ -37,14 +37,19 @@ class AndroidForegroundTaskService {
       'com.aaalice.nai_launcher/generation_service',
     ),
     Future<void> Function()? requestNotificationPermission,
+    Duration progressUpdateInterval = defaultProgressUpdateInterval,
   }) : _supported = supported ?? (!kIsWeb && Platform.isAndroid),
        _channel = channel,
        _requestNotificationPermission =
-           requestNotificationPermission ?? _requestPermission;
+           requestNotificationPermission ?? _requestPermission,
+       _progressUpdateInterval = progressUpdateInterval;
+
+  static const Duration defaultProgressUpdateInterval = Duration(seconds: 1);
 
   final bool _supported;
   final MethodChannel _channel;
   final Future<void> Function() _requestNotificationPermission;
+  final Duration _progressUpdateInterval;
   Future<void> _pending = Future<void>.value();
   int _owners = 0;
   final _generationProgress = <Object, _GenerationProgress>{};
@@ -93,7 +98,7 @@ class AndroidForegroundTaskService {
             );
             if (_generationProgress[owner] == next) return;
             _generationProgress[owner] = next;
-            _progressUpdate ??= Timer(const Duration(milliseconds: 300), () {
+            _progressUpdate ??= Timer(_progressUpdateInterval, () {
               _progressUpdate = null;
               unawaited(_serialize(_publishProgress));
             });

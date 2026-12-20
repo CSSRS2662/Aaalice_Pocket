@@ -89,27 +89,20 @@ class VibeLibraryPathHelper {
   /// 新位置：{appDir}/NAI_Launcher/vibes/
   Future<void> _migrateFromOldLocationIfNeeded(String appDirPath, String newPath) async {
     try {
-      // 如果新路径已存在且有文件，不需要迁移
+      // 如果新路径已存在且有文件，不需要迁移（isEmpty 读到首条即停，避免全目录枚举）
       final newDir = Directory(newPath);
-      if (await newDir.exists()) {
-        final files = await newDir.list().toList();
-        if (files.isNotEmpty) {
-          return; // 新位置已有数据，不迁移
-        }
+      if (await newDir.exists() && !await newDir.list().isEmpty) {
+        return; // 新位置已有数据，不迁移
       }
 
-      // 检查旧位置是否存在
+      // 检查旧位置是否存在且非空
       final oldPath = p.join(appDirPath, _defaultFolderName);
       final oldDir = Directory(oldPath);
-      if (!await oldDir.exists()) {
+      if (!await oldDir.exists() || await oldDir.list().isEmpty) {
         return; // 没有旧数据需要迁移
       }
 
-      // 检查旧位置是否有文件
       final oldFiles = await oldDir.list().toList();
-      if (oldFiles.isEmpty) {
-        return; // 旧位置为空，不需要迁移
-      }
 
       AppLogger.i('发现旧版本 Vibe 库数据，开始迁移...', 'VibeLibrary');
       AppLogger.i('从: $oldPath', 'VibeLibrary');

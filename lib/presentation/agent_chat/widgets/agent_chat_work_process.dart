@@ -107,11 +107,13 @@ class AgentChatWorkProcess extends StatefulWidget {
   State<AgentChatWorkProcess> createState() => _AgentChatWorkProcessState();
 }
 
-class _AgentChatWorkProcessState extends State<AgentChatWorkProcess> {
+class _AgentChatWorkProcessState extends State<AgentChatWorkProcess>
+    with WidgetsBindingObserver {
   Timer? _elapsedTimer;
   final FocusNode _shortcutFocus = FocusNode(debugLabel: 'Agent work process');
   bool _collapsed = false;
   bool _restored = false;
+  bool _isForeground = true;
 
   /// Stages whose tools the user opened (or, while running, folded).
   final Set<int> _toggledStages = {};
@@ -122,7 +124,21 @@ class _AgentChatWorkProcessState extends State<AgentChatWorkProcess> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _isForeground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _syncTimer();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (_isForeground == foreground) return;
+    _isForeground = foreground;
+    _syncTimer();
+    if (foreground && widget.running && mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -151,6 +167,7 @@ class _AgentChatWorkProcessState extends State<AgentChatWorkProcess> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _elapsedTimer?.cancel();
     _shortcutFocus.dispose();
     super.dispose();
@@ -158,7 +175,11 @@ class _AgentChatWorkProcessState extends State<AgentChatWorkProcess> {
 
   void _syncTimer() {
     _elapsedTimer?.cancel();
-    if (widget.running && _validStartedAt != null) {
+    _elapsedTimer = null;
+    if (_isForeground &&
+        widget.running &&
+        !widget.awaitingApproval &&
+        _validStartedAt != null) {
       _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
       });

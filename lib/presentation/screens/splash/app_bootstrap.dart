@@ -175,9 +175,9 @@ class _AppBootstrapState extends ConsumerState<AppBootstrap> {
             _hasCheckedFirstLaunch = true;
           },
         );
-    // Keep the root and both child identities stable while hiding Splash.
-    // Removing the overlay would relayout the complete router tree; returning
-    // mountedMainApp directly would additionally remount it.
+    // Keep the root Stack and slot 0 identity stable so removing Splash does
+    // not remount or relayout the main router tree, while unmounting the Splash
+    // MaterialApp and releasing its intro GIF texture once hidden.
     return Stack(
       alignment: Alignment.topLeft,
       fit: StackFit.expand,
@@ -186,16 +186,18 @@ class _AppBootstrapState extends ConsumerState<AppBootstrap> {
         Opacity(
           key: const ValueKey('splash_overlay'),
           opacity: _showSplashOverlay ? 1 : 0,
-          child: TickerMode(
-            enabled: _showSplashOverlay,
-            child: IgnorePointer(
-              ignoring: !_showSplashOverlay,
-              child: ExcludeSemantics(
-                excluding: !_showSplashOverlay,
-                child: _buildSplash(),
-              ),
-            ),
-          ),
+          child: _showSplashOverlay
+              ? TickerMode(
+                  enabled: true,
+                  child: IgnorePointer(
+                    ignoring: false,
+                    child: ExcludeSemantics(
+                      excluding: false,
+                      child: _buildSplash(),
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
         ),
       ],
     );

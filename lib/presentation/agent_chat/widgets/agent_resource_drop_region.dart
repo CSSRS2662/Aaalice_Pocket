@@ -147,11 +147,13 @@ class AgentResourceDragSource extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final reference = this.reference;
     final factory = ref.watch(cardResourceDragFactoryProvider);
-    final selection = CardSelectionScope.maybeOf(context);
     final currentId = selectionId ?? reference.resourceId;
     final dragSource = CardDragSource(
       resource: () => factory.create(reference, id: currentId),
       snapshot: (source) {
+        final selection = context.mounted
+            ? CardSelectionScope.readOf(context)
+            : null;
         final ids = selection == null
             ? [currentId]
             : CardSelection.targets(

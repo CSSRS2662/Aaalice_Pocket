@@ -100,9 +100,12 @@ class DatabaseManager {
 
   static int get _defaultMaxConnections =>
       PlatformCapabilities.operatingSystem.isMobile ? 4 : 20;
+  static int get _defaultInitialConnections =>
+      PlatformCapabilities.operatingSystem.isMobile ? 1 : 4;
   static const String _danbooruDbName = 'danbooru.db';
 
   int _maxConnections = _defaultMaxConnections;
+  int _initialConnections = _defaultInitialConnections;
   DatabaseInitState _state = DatabaseInitState.uninitialized;
   String? _dbPath;
   String? _errorMessage;
@@ -173,6 +176,7 @@ class DatabaseManager {
   Future<void> _doInitialize({required int maxConnections}) async {
     _state = DatabaseInitState.initializing;
     _maxConnections = maxConnections;
+    _initialConnections = _defaultInitialConnections.clamp(1, maxConnections);
 
     try {
       await AssetDatabaseManager.initialize();
@@ -185,6 +189,7 @@ class DatabaseManager {
       await ConnectionPoolHolder.initialize(
         dbPath: _dbPath!,
         maxConnections: maxConnections,
+        initialConnections: _initialConnections,
       );
 
       await _registerRuntimeDataSources();
@@ -392,7 +397,7 @@ class DatabaseManager {
   Future<void> _warmupConnectionPool() async {
     try {
       final result = await ConnectionPoolHolder.warmup(
-        connections: _maxConnections,
+        connections: _initialConnections,
         timeout: const Duration(seconds: 5),
       );
 
@@ -418,6 +423,9 @@ class DatabaseManager {
   }
 
   void _startHealthMonitoring() {
+    // 移动端 SQLite 为进程内嵌入式本地文件，常驻 30s SELECT 1 定时器会持续唤醒
+    // CPU 与 FFI Isolate，增加待机与前台耗电；仅在桌面端保留周期性连接池心跳。
+    if (Platform.isAndroid || Platform.isIOS) return;
     try {
       _healthMonitor = health_monitor.ConnectionHealthMonitor(
         config: health_monitor.HealthCheckConfig(),
@@ -450,18 +458,16 @@ class DatabaseManager {
   }
 
   void _startMetricsReporting() {
+    // Release 构建中 AppLogger 最低级别为 warning，MetricsReporter 通过 AppLogger.i
+    // 输出的周期性报告会被直接丢弃，无需在正式包里维持常驻定时器与字符串构建。
+    const isProduction = bool.fromEnvironment(
+      'dart.vm.product',
+      defaultValue: false,
+    );
+    if (isProduction || Platform.isAndroid || Platform.isIOS) return;
     try {
       _metricsReporter = metrics_reporter.MetricsReporter();
-
-      const isProduction = bool.fromEnvironment(
-        'dart.vm.product',
-        defaultValue: false,
-      );
-      const reportInterval = isProduction
-          ? Duration(minutes: 5)
-          : Duration(minutes: 10);
-
-      _metricsReporter!.startReporting(interval: reportInterval);
+      _metricsReporter!.startReporting(interval: const Duration(minutes: 10));
     } catch (e, stack) {
       AppLogger.e(
         'Failed to start metrics reporting',

@@ -534,6 +534,70 @@ void main() {
     expect(restored.customPosition?.row, 0.2);
     expect(restored.customPosition?.column, 0.8);
   });
+
+  test('autoRetry 连续失败达到阈值后自动暂停并释放前台服务', () async {
+    final tasks = [ReplicationTask.create(prompt: 'offline task')];
+    final generation = _ControlledImageGenerationNotifier();
+    final foreground = _CountingForegroundService();
+    final container = _buildControlledQueueContainer(
+      tasks,
+      generation,
+      localStorage: _NoRetryLocalStorageService(),
+      foreground: foreground,
+    );
+    addTearDown(container.dispose);
+    final queue = container.read(queueExecutionNotifierProvider.notifier);
+    (queue as _TestQueueExecutionNotifier).setStrategyForTest(
+      FailureHandlingStrategy.autoRetry,
+    );
+
+    expect(await queue.startQueue(), QueueStartResult.started);
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await generation.waitForStart(attempt);
+      generation.fail(attempt, message: 'network offline');
+      generation.settle(attempt);
+    }
+
+    await _waitForExecutionStatus(container, QueueExecutionStatus.paused);
+    await pumpEventQueue();
+    expect(foreground.active, 0);
+    expect(generation.startedPrompts, hasLength(3));
+    expect(
+      container.read(replicationQueueNotifierProvider).tasks.single.status,
+      ReplicationTaskStatus.pending,
+    );
+  });
+
+  test('generate 预检提前返回未进入 generating 时暂停队列并释放前台服务', () async {
+    final tasks = [
+      ReplicationTask.create(prompt: 'first'),
+      ReplicationTask.create(prompt: 'preflight-rejected'),
+    ];
+    final generation = _ControlledImageGenerationNotifier(
+      rejectPrompt: 'preflight-rejected',
+    );
+    final foreground = _CountingForegroundService();
+    final container = _buildControlledQueueContainer(
+      tasks,
+      generation,
+      localStorage: _NoRetryLocalStorageService(),
+      foreground: foreground,
+    );
+    addTearDown(container.dispose);
+    final queue = container.read(queueExecutionNotifierProvider.notifier);
+
+    expect(await queue.startQueue(), QueueStartResult.started);
+    await generation.waitForStart(0);
+    await pumpEventQueue();
+    expect(foreground.active, 1);
+
+    generation.complete(0);
+    generation.settle(0);
+    await _waitForExecutionStatus(container, QueueExecutionStatus.paused);
+    await pumpEventQueue();
+    expect(foreground.active, 0);
+    expect(generation.startedPrompts, ['first']);
+  });
 }
 
 ProviderContainer _buildControlledQueueContainer(
@@ -726,6 +790,9 @@ class _TestGenerationParamsNotifier extends GenerationParamsNotifier {
 }
 
 class _ControlledImageGenerationNotifier extends ImageGenerationNotifier {
+  _ControlledImageGenerationNotifier({this.rejectPrompt});
+
+  final String? rejectPrompt;
   final List<String> startedPrompts = [];
   final List<_ControlledGenerationInvocation> _invocations = [];
   final List<Completer<void>> _startSignals = List.generate(
@@ -750,6 +817,9 @@ class _ControlledImageGenerationNotifier extends ImageGenerationNotifier {
     bool bypassRandomPrompt = false,
   }) async {
     if (_activeInvocation != null) return;
+    if (rejectPrompt != null && params.prompt == rejectPrompt) {
+      return;
+    }
     final invocation = _ControlledGenerationInvocation();
     _activeInvocation = invocation;
     _invocations.add(invocation);

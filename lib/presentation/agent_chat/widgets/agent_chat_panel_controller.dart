@@ -451,6 +451,11 @@ class AgentChatPanelController extends ChangeNotifier {
             color: ImageViewportSurface.background,
             child: Image.memory(
               image.bytes,
+              cacheWidth:
+                  (previewSize.width *
+                          MediaQuery.devicePixelRatioOf(overlayContext))
+                      .round()
+                      .clamp(1, 2048),
               fit: BoxFit.contain,
               gaplessPlayback: true,
               filterQuality: FilterQuality.medium,

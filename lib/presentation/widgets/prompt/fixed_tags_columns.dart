@@ -389,6 +389,7 @@ class _EntryGrid extends StatelessWidget {
     final theme = Theme.of(context);
     final policy = context.interactionPolicy;
     final linkCounts = _linkCounts(config.data.state);
+    final styleRanks = config.data.state.styleRanks;
     return LayoutBuilder(
       builder: (context, constraints) {
         final gridDelegate = FixedTagChip.gridDelegateFor(
@@ -402,6 +403,7 @@ class _EntryGrid extends StatelessWidget {
               context,
               entries[index],
               linkCounts[entries[index].id] ?? 0,
+              styleRanks[entries[index].id],
             ),
             childCount: entries.length,
           ),
@@ -485,10 +487,16 @@ class _EntryGrid extends StatelessWidget {
     );
   }
 
-  Widget _gridItem(BuildContext context, FixedTagEntry entry, int linkCount) {
+  Widget _gridItem(
+    BuildContext context,
+    FixedTagEntry entry,
+    int linkCount,
+    int? styleRank,
+  ) {
     final chip = FixedTagChip(
       entry: entry,
       linkCount: linkCount,
+      styleRank: styleRank,
       onToggle: () => config.commands.toggleEntry(entry),
       onShowDetails: () => config.commands.showDetails(entry),
     );

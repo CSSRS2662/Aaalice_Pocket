@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../screens/online_gallery/online_gallery_masonry_layout.dart';
 import '../common/grid_column_count.dart';
+import '../common/quiet_scrollbar.dart';
 
 /// 库页面共用的列数：手机宽度严格使用用户选的 [preferred] 列（2–4），
 /// 更宽时保持同样的卡片大小增加列数；卡片带文字叠层，放大文字时可减少列数，
@@ -97,8 +98,10 @@ class LibraryMasonryGrid extends StatefulWidget {
     this.padding = const EdgeInsets.all(12),
     this.spacing = 12,
     this.gridKey,
+    this.controller,
     this.scrollCacheExtent,
     this.addAutomaticKeepAlives = true,
+    this.showScrollbar = true,
   });
 
   final int itemCount;
@@ -112,8 +115,10 @@ class LibraryMasonryGrid extends StatefulWidget {
   final EdgeInsets padding;
   final double spacing;
   final Key? gridKey;
+  final ScrollController? controller;
   final ScrollCacheExtent? scrollCacheExtent;
   final bool addAutomaticKeepAlives;
+  final bool showScrollbar;
 
   @override
   State<LibraryMasonryGrid> createState() => _LibraryMasonryGridState();
@@ -123,6 +128,19 @@ class _LibraryMasonryGridState extends State<LibraryMasonryGrid> {
   OnlineGalleryMasonryLayoutSnapshot? _snapshot;
   List<double>? _ratios;
   (int, double, double)? _geometry;
+  ScrollController? _ownedController;
+
+  ScrollController? get _effectiveController {
+    if (widget.controller != null) return widget.controller;
+    if (!widget.showScrollbar) return null;
+    return _ownedController ??= ScrollController();
+  }
+
+  @override
+  void dispose() {
+    _ownedController?.dispose();
+    super.dispose();
+  }
 
   OnlineGalleryMasonryLayoutSnapshot _layout(
     List<double> ratios,
@@ -167,8 +185,10 @@ class _LibraryMasonryGridState extends State<LibraryMasonryGrid> {
           columns,
           itemWidth,
         );
-        return GridView.builder(
+        final controller = _effectiveController;
+        final grid = GridView.builder(
           key: widget.gridKey,
+          controller: controller,
           padding: widget.padding,
           gridDelegate: OnlineGalleryMasonryGridDelegate(snapshot: snapshot),
           itemCount: widget.itemCount,
@@ -180,6 +200,8 @@ class _LibraryMasonryGridState extends State<LibraryMasonryGrid> {
             Size(itemWidth, snapshot.placementFor(index).mainAxisExtent),
           ),
         );
+        if (!widget.showScrollbar) return grid;
+        return QuietScrollbar(controller: controller, child: grid);
       },
     );
   }

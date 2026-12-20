@@ -18,6 +18,7 @@ class EditableDoubleField extends StatefulWidget {
     this.width = 64,
     this.textStyle,
     this.enabled = true,
+    this.compact = false,
   }) : assert(min == null || max == null || min <= max);
 
   final double value;
@@ -28,6 +29,7 @@ class EditableDoubleField extends StatefulWidget {
   final double width;
   final TextStyle? textStyle;
   final bool enabled;
+  final bool compact;
 
   /// Horizontal content padding of the field, both sides together.
   static const double _horizontalPadding = 16;
@@ -47,6 +49,7 @@ class EditableDoubleField extends StatefulWidget {
     int decimals = 2,
     double width = 64,
     TextStyle? textStyle,
+    bool compact = false,
   }) {
     String format(double number) => number.toStringAsFixed(decimals);
     return oneLineFieldWidth(
@@ -57,7 +60,7 @@ class EditableDoubleField extends StatefulWidget {
         if (max != null && max.isFinite) format(max),
       ],
       style: textStyle,
-      horizontalPadding: _horizontalPadding + _decorationRoom,
+      horizontalPadding: compact ? 14 : _horizontalPadding + _decorationRoom,
       minWidth: width,
     );
   }
@@ -143,12 +146,15 @@ class _EditableDoubleFieldState extends State<EditableDoubleField> {
       decimals: widget.decimals,
       width: widget.width,
       textStyle: widget.textStyle,
+      compact: widget.compact,
     );
 
     return ConstrainedBox(
       constraints: BoxConstraints(
         minWidth: minWidth,
-        minHeight: context.interactionPolicy.minimumControlExtent,
+        minHeight: widget.compact
+            ? 30
+            : context.interactionPolicy.minimumControlExtent,
       ),
       child: IntrinsicWidth(
         child: TextField(
@@ -165,10 +171,12 @@ class _EditableDoubleFieldState extends State<EditableDoubleField> {
           ],
           decoration: InputDecoration(
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 8,
-              vertical: 6,
-            ),
+            constraints: widget.compact
+                ? const BoxConstraints(minHeight: 30)
+                : null,
+            contentPadding: widget.compact
+                ? const EdgeInsets.symmetric(horizontal: 5, vertical: 7)
+                : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             filled: true,
             fillColor: inputSurfaceFillColor(theme.colorScheme),
             border: inputSurfaceBorder(

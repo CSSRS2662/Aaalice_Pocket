@@ -224,29 +224,8 @@ class MetadataImportOptions with _$MetadataImportOptions {
       count++;
     }
 
-    if (importSeed && metadata.seed != null) count++;
-    if (importSteps && metadata.steps != null) count++;
-    if (importScale && metadata.scale != null) count++;
-    if (importSize && metadata.width != null && metadata.height != null) {
-      count++;
-    }
-    if (importSampler && metadata.sampler != null) count++;
-    if (importModel && metadata.effectiveModel != null) count++;
-    if (importSmea && (metadata.smea == true || metadata.smeaDyn == true)) {
-      count++;
-    }
-    if (importSmeaDyn && metadata.smeaDyn == true) count++;
-    if (importVarietyPlus && metadata.varietyPlus != null) count++;
-    if (importNoiseSchedule && metadata.noiseSchedule != null) count++;
-    if (importCfgRescale &&
-        metadata.cfgRescale != null &&
-        metadata.cfgRescale! > 0) {
-      count++;
-    }
-    if (importQualityToggle && metadata.qualityToggle != null) count++;
-    if (importUcPreset && metadata.ucPreset != null) count++;
-    if (importTransparentBackground && metadata.transparentBackground != null) {
-      count++;
+    for (final option in MetadataGenerationOption.values) {
+      if (option.availableFor(metadata) && option.isSelected(this)) count++;
     }
 
     return count;
@@ -270,20 +249,9 @@ class MetadataImportOptions with _$MetadataImportOptions {
     if (importPreciseReferences && selectedPreciseReferenceIndices.isNotEmpty) {
       count++;
     }
-    if (importSeed) count++;
-    if (importSteps) count++;
-    if (importScale) count++;
-    if (importSize) count++;
-    if (importSampler) count++;
-    if (importModel) count++;
-    if (importSmea) count++;
-    if (importSmeaDyn) count++;
-    if (importVarietyPlus) count++;
-    if (importNoiseSchedule) count++;
-    if (importCfgRescale) count++;
-    if (importQualityToggle) count++;
-    if (importUcPreset) count++;
-    if (importTransparentBackground) count++;
+    for (final option in MetadataGenerationOption.values) {
+      if (option.isSelected(this)) count++;
+    }
     return count;
   }
 
@@ -307,4 +275,75 @@ class MetadataImportOptions with _$MetadataImportOptions {
 
   bool isNoneSelectedFor(NaiImageMetadata metadata) =>
       selectedCountFor(metadata) == 0;
+}
+
+enum MetadataGenerationOption {
+  seed,
+  steps,
+  scale,
+  size,
+  sampler,
+  model,
+  smea,
+  smeaDyn,
+  varietyPlus,
+  noiseSchedule,
+  cfgRescale,
+  qualityToggle,
+  ucPreset,
+  transparentBackground;
+
+  bool availableFor(NaiImageMetadata metadata) => switch (this) {
+    seed => metadata.seed != null,
+    steps => metadata.steps != null,
+    scale => metadata.scale != null,
+    size => metadata.width != null && metadata.height != null,
+    sampler => metadata.sampler != null,
+    model => metadata.effectiveModel != null,
+    smea => metadata.smea == true || metadata.smeaDyn == true,
+    smeaDyn => metadata.smeaDyn == true,
+    varietyPlus => metadata.varietyPlus != null,
+    noiseSchedule => metadata.noiseSchedule != null,
+    cfgRescale => metadata.cfgRescale != null && metadata.cfgRescale! > 0,
+    qualityToggle => metadata.qualityToggle != null,
+    ucPreset => metadata.ucPreset != null,
+    transparentBackground => metadata.transparentBackground != null,
+  };
+
+  bool isSelected(MetadataImportOptions options) => switch (this) {
+    seed => options.importSeed,
+    steps => options.importSteps,
+    scale => options.importScale,
+    size => options.importSize,
+    sampler => options.importSampler,
+    model => options.importModel,
+    smea => options.importSmea,
+    smeaDyn => options.importSmeaDyn,
+    varietyPlus => options.importVarietyPlus,
+    noiseSchedule => options.importNoiseSchedule,
+    cfgRescale => options.importCfgRescale,
+    qualityToggle => options.importQualityToggle,
+    ucPreset => options.importUcPreset,
+    transparentBackground => options.importTransparentBackground,
+  };
+
+  MetadataImportOptions select(MetadataImportOptions options, bool selected) =>
+      switch (this) {
+        seed => options.copyWith(importSeed: selected),
+        steps => options.copyWith(importSteps: selected),
+        scale => options.copyWith(importScale: selected),
+        size => options.copyWith(importSize: selected),
+        sampler => options.copyWith(importSampler: selected),
+        model => options.copyWith(importModel: selected),
+        smea => options.copyWith(importSmea: selected),
+        smeaDyn => options.copyWith(importSmeaDyn: selected),
+        varietyPlus => options.copyWith(importVarietyPlus: selected),
+        noiseSchedule => options.copyWith(importNoiseSchedule: selected),
+        cfgRescale => options.copyWith(importCfgRescale: selected),
+        qualityToggle => options.copyWith(importQualityToggle: selected),
+        ucPreset => options.copyWith(importUcPreset: selected),
+        transparentBackground => options.copyWith(
+          importTransparentBackground: selected,
+        ),
+      };
 }

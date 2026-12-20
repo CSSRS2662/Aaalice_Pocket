@@ -577,6 +577,9 @@ class _ComfyUIWorkflowDialogState extends ConsumerState<ComfyUIWorkflowDialog> {
                   taskState.previewImage!,
                   height: 160,
                   width: double.infinity,
+                  cacheHeight: (160 * MediaQuery.devicePixelRatioOf(context))
+                      .round()
+                      .clamp(1, 1024),
                   fit: BoxFit.contain,
                   gaplessPlayback: true,
                 ),

@@ -8982,6 +8982,27 @@ class AppLocalizationsJa extends AppLocalizations {
   String get preciseRef_remove => '削除';
 
   @override
+  String get preciseRef_addGroup => '参照グループを作成';
+
+  @override
+  String get preciseRef_editGroup => '参照グループを編集';
+
+  @override
+  String get preciseRef_groupName => 'グループ名';
+
+  @override
+  String get preciseRef_groupMembers => 'グループ内の参照画像';
+
+  @override
+  String get preciseRef_ungroup => 'グループを解除';
+
+  @override
+  String get preciseRef_groupPartiallyEnabled => '一部の参照画像が有効';
+
+  @override
+  String get preciseRef_groupEmpty => 'グループを編集して画像を追加できます。';
+
+  @override
   String get preciseRef_referenceType => '参照タイプ';
 
   @override
@@ -16550,4 +16571,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sendToHome_chooseTarget => '追加する場所を選んでください';
+
+  @override
+  String get common_scrollToTop => '先頭へ戻る';
 }

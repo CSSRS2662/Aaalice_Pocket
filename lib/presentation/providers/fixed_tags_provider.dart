@@ -22,6 +22,7 @@ part 'fixed_tags_provider.g.dart';
 class FixedTagsState {
   final List<FixedTagEntry> entries;
   final List<FixedTagLink> links;
+  final Set<String> styleCategoryIds;
   final Map<String, int> recentlyDisabledMisses;
   final bool negativePanelExpanded;
   final int undoDepth;
@@ -32,6 +33,7 @@ class FixedTagsState {
   const FixedTagsState({
     this.entries = const [],
     this.links = const [],
+    this.styleCategoryIds = const {},
     this.recentlyDisabledMisses = const {},
     this.negativePanelExpanded = true,
     this.undoDepth = 0,
@@ -43,6 +45,7 @@ class FixedTagsState {
   FixedTagsState copyWith({
     List<FixedTagEntry>? entries,
     List<FixedTagLink>? links,
+    Set<String>? styleCategoryIds,
     Map<String, int>? recentlyDisabledMisses,
     bool? negativePanelExpanded,
     int? undoDepth,
@@ -53,6 +56,7 @@ class FixedTagsState {
     return FixedTagsState(
       entries: entries ?? this.entries,
       links: links ?? this.links,
+      styleCategoryIds: styleCategoryIds ?? this.styleCategoryIds,
       recentlyDisabledMisses:
           recentlyDisabledMisses ?? this.recentlyDisabledMisses,
       negativePanelExpanded:
@@ -68,12 +72,21 @@ class FixedTagsState {
 
   bool get canRedo => redoDepth > 0;
 
-  Iterable<FixedTagEntry> recentlyEnabledEntries(FixedTagPromptType? type) =>
-      entries.where(
-        (entry) =>
-            (type == null || entry.promptType == type) &&
-            (entry.enabled || recentlyDisabledMisses.containsKey(entry.id)),
-      );
+  Iterable<FixedTagEntry> recentlyEnabledEntries(
+    FixedTagPromptType? type,
+  ) sync* {
+    final styles = enabledStyles.iterator;
+    for (final entry in entries) {
+      if (type != null && entry.promptType != type) continue;
+      if (entry.enabled && isStyleEntry(entry)) {
+        styles.moveNext();
+        yield styles.current;
+      } else if (entry.enabled ||
+          recentlyDisabledMisses.containsKey(entry.id)) {
+        yield entry;
+      }
+    }
+  }
 
   /// 获取正向固定词条目
   List<FixedTagEntry> get positiveEntries => entries
@@ -95,25 +108,56 @@ class FixedTagsState {
       .where((e) => !e.enabled && e.promptType == FixedTagPromptType.positive)
       .length;
 
-  /// 获取启用的前缀条目
-  List<FixedTagEntry> get enabledPrefixes => entries
-      .where(
-        (e) =>
-            e.enabled &&
-            e.promptType == FixedTagPromptType.positive &&
-            e.position == FixedTagPosition.prefix,
-      )
-      .toList();
+  bool isStyleEntry(FixedTagEntry entry) =>
+      entry.promptType == FixedTagPromptType.positive &&
+      styleCategoryIds.contains(entry.categoryId);
+
+  FixedTagPosition effectivePositionOf(FixedTagEntry entry) =>
+      isStyleEntry(entry) ? FixedTagPosition.prefix : entry.position;
+
+  List<FixedTagEntry> get enabledStyles =>
+      entries.where((entry) => entry.enabled && isStyleEntry(entry)).toList()
+        ..sort((a, b) {
+          final activation = (a.activationOrder ?? 0).compareTo(
+            b.activationOrder ?? 0,
+          );
+          if (activation != 0) return activation;
+          final libraryOrder = a.sortOrder.compareTo(b.sortOrder);
+          return libraryOrder != 0 ? libraryOrder : a.id.compareTo(b.id);
+        });
+
+  Map<String, int> get styleRanks => {
+    for (final (index, entry) in enabledStyles.indexed) entry.id: index + 1,
+  };
+
+  FixedTagUsageSnapshot captureUsage({Set<String> claimedIds = const {}}) =>
+      FixedTagUsageSnapshot.capture(
+        entries,
+        claimedIds: claimedIds,
+        stylePrefixes: enabledStyles,
+      );
+
+  /// The main prompt always includes enabled styles, including styles used by
+  /// a character section as well.
+  Set<String> characterOnlyFixedTags(Set<String> claimedIds) =>
+      claimedIds.isEmpty
+      ? claimedIds
+      : claimedIds.difference(enabledStyles.map((entry) => entry.id).toSet());
+
+  /// 获取按发送顺序排列的前缀条目
+  List<FixedTagEntry> get enabledPrefixes => [
+    ...enabledStyles,
+    ...entries.enabledPrefixes
+        .where((entry) => !isStyleEntry(entry))
+        .toList()
+        .sortedByOrder(),
+  ];
 
   /// 获取启用的后缀条目
-  List<FixedTagEntry> get enabledSuffixes => entries
-      .where(
-        (e) =>
-            e.enabled &&
-            e.promptType == FixedTagPromptType.positive &&
-            e.position == FixedTagPosition.suffix,
-      )
-      .toList();
+  List<FixedTagEntry> get enabledSuffixes => entries.enabledSuffixes
+      .where((entry) => !isStyleEntry(entry))
+      .toList()
+      .sortedByOrder();
 
   /// 获取负向固定词条目
   List<FixedTagEntry> get negativeEntries => entries
@@ -164,7 +208,11 @@ class FixedTagsState {
   /// 应用固定词到提示词
   ///
   /// 将所有启用的固定词按位置应用到用户提示词
-  String applyToPrompt(String userPrompt) => entries.applyToPrompt(userPrompt);
+  String applyToPrompt(String userPrompt) => composeFixedTagPrompt(
+    userPrompt,
+    prefixes: enabledPrefixes,
+    suffixes: enabledSuffixes,
+  );
 
   /// 应用负向固定词到负向提示词。
   ///
@@ -224,10 +272,10 @@ class FixedTagsState {
   /// 合并进了文本，这里按固定词配置还原出主体提示词。
   String stripFromPrompt(String prompt) {
     var result = prompt.trim();
-    for (final entry in enabledPrefixes.sortedByOrder()) {
+    for (final entry in enabledPrefixes) {
       result = _stripLeadingSegment(result, entry.weightedContent);
     }
-    for (final entry in enabledSuffixes.sortedByOrder().reversed) {
+    for (final entry in enabledSuffixes.reversed) {
       result = _stripTrailingSegment(result, entry.weightedContent);
     }
     return result.trim();
@@ -441,10 +489,20 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
   late LocalStorageService _storage;
   final List<FixedTagsState> _undoStack = [];
   final List<FixedTagsState> _redoStack = [];
+  Future<void>? _entriesSaveFuture;
+  bool _entriesSaveDirty = false;
+  Future<void>? _linksSaveFuture;
+  bool _linksSaveDirty = false;
 
   @override
   FixedTagsState build() {
     _storage = ref.watch(localStorageServiceProvider);
+    ref.listen(tagLibraryPageCategoriesProvider, (_, categories) {
+      final ids = categories.styleCategoryIds;
+      if (!setEquals(state.styleCategoryIds, ids)) {
+        state = state.copyWith(styleCategoryIds: ids);
+      }
+    });
     _undoStack.clear();
     _redoStack.clear();
 
@@ -542,6 +600,9 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
       return FixedTagsState(
         entries: sortedEntries,
         links: sanitizedLinks,
+        styleCategoryIds: ref
+            .read(tagLibraryPageCategoriesProvider)
+            .styleCategoryIds,
         negativePanelExpanded: negativePanelExpanded,
       );
     } catch (e, stack) {
@@ -583,41 +644,73 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
     return sanitized;
   }
 
-  /// 保存固定词列表到存储
-  Future<void> _saveEntries() async {
+  /// 保存固定词列表到存储（串行合批并发写入，并在最新快照写完后才返回）
+  Future<void> _saveEntries() {
+    _entriesSaveDirty = true;
+    return _entriesSaveFuture ??= _runEntriesSaveLoop();
+  }
+
+  Future<void> _runEntriesSaveLoop() async {
     try {
-      final json = jsonEncode(state.entries.map((e) => e.toJson()).toList());
-      await _storage.setFixedTagsJson(json);
-      AppLogger.d(
-        'Saved ${state.entries.length} fixed tags',
-        'FixedTagsProvider',
-      );
-    } catch (e, stack) {
-      AppLogger.e(
-        'Failed to save fixed tags: $e',
-        e,
-        stack,
-        'FixedTagsProvider',
-      );
+      while (_entriesSaveDirty) {
+        _entriesSaveDirty = false;
+        try {
+          final entries = state.entries;
+          final json = jsonEncode(entries.map((e) => e.toJson()).toList());
+          await _storage.setFixedTagsJson(json);
+          AppLogger.d(
+            'Saved ${entries.length} fixed tags',
+            'FixedTagsProvider',
+          );
+        } catch (e, stack) {
+          AppLogger.e(
+            'Failed to save fixed tags: $e',
+            e,
+            stack,
+            'FixedTagsProvider',
+          );
+        }
+      }
+    } finally {
+      _entriesSaveFuture = null;
+      if (_entriesSaveDirty) {
+        _entriesSaveFuture = _runEntriesSaveLoop();
+      }
     }
   }
 
-  /// 保存固定词联动关系到存储
-  Future<void> _saveLinks() async {
+  /// 保存固定词联动关系到存储（串行合批并发写入，并在最新快照写完后才返回）
+  Future<void> _saveLinks() {
+    _linksSaveDirty = true;
+    return _linksSaveFuture ??= _runLinksSaveLoop();
+  }
+
+  Future<void> _runLinksSaveLoop() async {
     try {
-      final json = jsonEncode(state.links.map((e) => e.toJson()).toList());
-      await _storage.setFixedTagLinksJson(json);
-      AppLogger.d(
-        'Saved ${state.links.length} fixed tag links',
-        'FixedTagsProvider',
-      );
-    } catch (e, stack) {
-      AppLogger.e(
-        'Failed to save fixed tag links: $e',
-        e,
-        stack,
-        'FixedTagsProvider',
-      );
+      while (_linksSaveDirty) {
+        _linksSaveDirty = false;
+        try {
+          final links = state.links;
+          final json = jsonEncode(links.map((e) => e.toJson()).toList());
+          await _storage.setFixedTagLinksJson(json);
+          AppLogger.d(
+            'Saved ${links.length} fixed tag links',
+            'FixedTagsProvider',
+          );
+        } catch (e, stack) {
+          AppLogger.e(
+            'Failed to save fixed tag links: $e',
+            e,
+            stack,
+            'FixedTagsProvider',
+          );
+        }
+      }
+    } finally {
+      _linksSaveFuture = null;
+      if (_linksSaveDirty) {
+        _linksSaveFuture = _runLinksSaveLoop();
+      }
     }
   }
 
@@ -642,10 +735,43 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
     );
   }
 
-  void _commitState(FixedTagsState nextState) {
+  void _commitState(
+    FixedTagsState nextState, {
+    Set<String> restoredStyleIds = const {},
+  }) {
     _undoStack.add(_historySnapshot(state));
     _redoStack.clear();
-    _applyState(nextState);
+    _applyState(
+      nextState.copyWith(
+        entries: _withActivationOrder(nextState.entries, restoredStyleIds),
+      ),
+    );
+  }
+
+  List<FixedTagEntry> _withActivationOrder(
+    List<FixedTagEntry> entries,
+    Set<String> restoredStyleIds,
+  ) {
+    final previouslyEnabled = {
+      for (final entry in state.enabledEntries) entry.id: entry.activationOrder,
+    };
+    var lastOrder = 0;
+    for (final order in previouslyEnabled.values) {
+      if (order != null && order > lastOrder) lastOrder = order;
+    }
+    final restoredOrder = {for (final id in restoredStyleIds) id: ++lastOrder};
+    return entries.map((entry) {
+      final order =
+          entry.enabled && entry.promptType == FixedTagPromptType.positive
+          ? restoredOrder[entry.id] ??
+                (previouslyEnabled.containsKey(entry.id)
+                    ? previouslyEnabled[entry.id]
+                    : ++lastOrder)
+          : null;
+      return order == entry.activationOrder
+          ? entry
+          : entry.copyWith(activationOrder: order);
+    }).toList();
   }
 
   void _applyState(FixedTagsState nextState) {
@@ -663,7 +789,10 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
             entry.id: previousMisses[entry.id]!,
     });
     state = _withHistoryCounts(
-      nextState.copyWith(recentlyDisabledMisses: misses),
+      nextState.copyWith(
+        recentlyDisabledMisses: misses,
+        styleCategoryIds: state.styleCategoryIds,
+      ),
     );
     if (!mapEquals(previousMisses, misses)) _persistRecentMisses(misses);
   }
@@ -758,9 +887,12 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
 
     final now = DateTime.now();
     final fingerprint = snapshot.fingerprint;
+    final restoredStyleIds = <String>{};
     final nextEntries = [
       for (final entry in state.entries)
-        if (scopes.contains(FixedTagScope(entry.promptType, entry.position)) &&
+        if (scopes.contains(
+              FixedTagScope(entry.promptType, state.effectivePositionOf(entry)),
+            ) &&
             entry.enabled)
           entry.copyWith(enabled: false, updatedAt: now)
         else
@@ -795,33 +927,44 @@ class FixedTagsNotifier extends _$FixedTagsNotifier {
           enabled: true,
           updatedAt: now,
         );
+        if (state.isStyleEntry(nextEntries[index])) {
+          restoredStyleIds.add(nextEntries[index].id);
+        }
         continue;
       }
 
-      nextEntries.add(
-        FixedTagEntry.create(
-          name: hasChangedOriginal
-              ? buildImageVersionName(usage.name)
-              : usage.name,
-          content: usage.content,
-          weight: usage.weight,
-          position: usage.position,
-          promptType: usage.promptType,
-          enabled: true,
-          importedFromFixedTagId: hasChangedOriginal ? usage.fixedTagId : null,
-          importedSnapshotFingerprint: hasChangedOriginal ? fingerprint : null,
-          sortOrder: nextEntries.length,
-        ),
+      final original = hasChangedOriginal ? nextEntries[originalIndex] : null;
+      final restored = FixedTagEntry.create(
+        name: hasChangedOriginal
+            ? buildImageVersionName(usage.name)
+            : usage.name,
+        content: usage.content,
+        weight: usage.weight,
+        position: usage.position,
+        promptType: usage.promptType,
+        categoryId: original != null && state.isStyleEntry(original)
+            ? original.categoryId
+            : null,
+        enabled: true,
+        importedFromFixedTagId: hasChangedOriginal ? usage.fixedTagId : null,
+        importedSnapshotFingerprint: hasChangedOriginal ? fingerprint : null,
+        sortOrder: nextEntries.length,
       );
+      nextEntries.add(restored);
+      if (state.isStyleEntry(restored)) restoredStyleIds.add(restored.id);
     }
 
-    _commitState(state.copyWith(entries: nextEntries));
+    _commitState(
+      state.copyWith(entries: nextEntries),
+      restoredStyleIds: restoredStyleIds,
+    );
     await _saveEntries();
   }
 
-  static bool _matchesUsage(FixedTagEntry entry, FixedTagUsageEntry usage) {
+  bool _matchesUsage(FixedTagEntry entry, FixedTagUsageEntry usage) {
     return entry.promptType == usage.promptType &&
-        entry.position == usage.position &&
+        (entry.position == usage.position ||
+            state.effectivePositionOf(entry) == usage.position) &&
         entry.content.trim() == usage.content.trim() &&
         (entry.weight - usage.weight).abs() < 0.000001;
   }

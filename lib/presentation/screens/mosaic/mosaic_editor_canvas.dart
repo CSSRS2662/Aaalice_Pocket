@@ -646,18 +646,23 @@ class _MosaicCanvasPainter extends CustomPainter {
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout();
-    final rect = Rect.fromLTWH(
-      anchor.dx + 4,
-      anchor.dy + 4,
-      textPainter.width + 10,
-      textPainter.height + 6,
     );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(5)),
-      Paint()..color = color.withValues(alpha: 0.9),
-    );
-    textPainter.paint(canvas, Offset(rect.left + 5, rect.top + 3));
+    try {
+      textPainter.layout();
+      final rect = Rect.fromLTWH(
+        anchor.dx + 4,
+        anchor.dy + 4,
+        textPainter.width + 10,
+        textPainter.height + 6,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(5)),
+        Paint()..color = color.withValues(alpha: 0.9),
+      );
+      textPainter.paint(canvas, Offset(rect.left + 5, rect.top + 3));
+    } finally {
+      textPainter.dispose();
+    }
   }
 
   void _paintDraftShape(Canvas canvas, Size size, Rect normalized) {

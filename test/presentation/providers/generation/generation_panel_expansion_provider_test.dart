@@ -96,4 +96,33 @@ void main() {
       isTrue,
     );
   });
+
+  test('精准参考组分别保存收放状态并在重建后恢复', () async {
+    final storage = _MemoryStorage();
+    final first = ProviderContainer(
+      overrides: [localStorageServiceProvider.overrideWith((ref) => storage)],
+    );
+    final notifier = first.read(generationPanelExpansionProvider.notifier);
+    expect(
+      first
+          .read(generationPanelExpansionProvider)
+          .collapsedPreciseReferenceGroupIds,
+      isEmpty,
+    );
+
+    await notifier.setPreciseReferenceGroupExpanded('style', false);
+    await notifier.setPreciseReferenceGroupExpanded('character', false);
+    await notifier.setPreciseReferenceGroupExpanded('style', true);
+    await notifier.toggle(GenerationWorkbenchPanel.preciseReference);
+    first.dispose();
+
+    final restored = buildContainer(
+      storage,
+    ).read(generationPanelExpansionProvider);
+    expect(restored.collapsedPreciseReferenceGroupIds, {'character'});
+    expect(
+      restored.isExpanded(GenerationWorkbenchPanel.preciseReference),
+      true,
+    );
+  });
 }

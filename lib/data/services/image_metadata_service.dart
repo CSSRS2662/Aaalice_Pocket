@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:hive/hive.dart';
@@ -147,6 +148,7 @@ class ImageMetadataService {
   // 任务管理
   final _pendingTasks = <String, _ParseTaskInfo>{};
   final _activeTimeouts = <String, Timer>{};
+  final _reparsedLegacyCacheHashes = <String>{};
 
   // 统计
   final _statistics = ParseStatistics();
@@ -204,20 +206,12 @@ class ImageMetadataService {
   }) async {
     final stopwatch = Stopwatch()..start();
 
-    // 检查 L1 内存缓存
-    final memoryCached = _cacheManager.getFromMemory(hash);
-    if (memoryCached != null) {
+    // 检查 L1/L2 缓存；缺失 rawJson 且提示词为空的旧缓存按原图重解析一次以恢复结构化字段
+    final cached = _getUsableCachedForReParse(hash);
+    if (cached != null) {
       stopwatch.stop();
       _statistics.recordCacheHit();
-      return memoryCached;
-    }
-
-    // 检查 L2 持久化缓存
-    final persistentCached = _cacheManager.getFromPersistent(hash);
-    if (persistentCached != null) {
-      stopwatch.stop();
-      _statistics.recordCacheHit();
-      return persistentCached;
+      return cached;
     }
 
     // 检查是否有正在进行的解析
@@ -319,18 +313,11 @@ class ImageMetadataService {
   }) async {
     final stopwatch = Stopwatch()..start();
 
-    // 检查 L1 内存缓存
-    final memoryCached = _cacheManager.getFromMemory(hash);
-    if (memoryCached != null) {
+    // 检查 L1/L2 缓存；缺失 rawJson 且提示词为空的旧缓存按原图重解析一次以恢复结构化字段
+    final cached = _getUsableCachedForReParse(hash);
+    if (cached != null) {
       _statistics.recordCacheHit();
-      return memoryCached;
-    }
-
-    // 检查 L2 持久化缓存
-    final persistentCached = _cacheManager.getFromPersistent(hash);
-    if (persistentCached != null) {
-      _statistics.recordCacheHit();
-      return persistentCached;
+      return cached;
     }
 
     // 检查是否有正在进行的解析
@@ -413,15 +400,9 @@ class ImageMetadataService {
     Uint8List bytes, {
     required String hash,
   }) async {
-    // 检查 L1 内存缓存
-    final memoryCached = _cacheManager.getFromMemory(hash);
-    if (memoryCached != null) return memoryCached;
-
-    // 检查 L2 持久化缓存
-    final persistentCached = _cacheManager.getFromPersistent(hash);
-    if (persistentCached != null) {
-      return persistentCached;
-    }
+    // 检查 L1/L2 缓存
+    final cached = _getUsableCachedForReParse(hash);
+    if (cached != null) return cached;
 
     // 检查是否有正在进行的解析
     final existingTask = _pendingTasks[hash];
@@ -465,9 +446,7 @@ class ImageMetadataService {
     Uint8List bytes,
   ) async {
     final hash = await _hashCalculator.calculateFromBytesAsync(bytes);
-    final cached =
-        _cacheManager.getFromMemory(hash) ??
-        _cacheManager.getFromPersistent(hash);
+    final cached = _getUsableCachedForReParse(hash);
     if (cached != null) {
       return MetadataParseResult.success(
         _withRecordedFixedTags(hash, cached)!,
@@ -568,12 +547,14 @@ class ImageMetadataService {
 
   /// 清除所有缓存
   Future<void> clearCache() async {
+    _reparsedLegacyCacheHashes.clear();
     await _cacheManager.clear();
     _hashCalculator.clearCache();
   }
 
   /// 清除持久化缓存
   Future<void> clearPersistentCache() async {
+    _reparsedLegacyCacheHashes.clear();
     await _cacheManager.clearPersistent();
   }
 
@@ -625,6 +606,36 @@ class ImageMetadataService {
   };
 
   // ==================== 私有方法 ====================
+
+  NaiImageMetadata? _getUsableCachedForReParse(String hash) {
+    final cached =
+        _cacheManager.getFromMemory(hash) ??
+        _cacheManager.getFromPersistent(hash);
+    if (cached == null) return null;
+    if (_shouldReparseCachedEntry(hash, cached)) {
+      _reparsedLegacyCacheHashes.add(hash);
+      return null;
+    }
+    return cached;
+  }
+
+  bool _shouldReparseCachedEntry(String hash, NaiImageMetadata cached) {
+    if (_reparsedLegacyCacheHashes.contains(hash)) return false;
+    final missingPrompt =
+        cached.prompt.trim().isEmpty || cached.negativePrompt.trim().isEmpty;
+    if (!missingPrompt) return false;
+    return cached.rawJson == null || cached.rawJson!.trim().isEmpty;
+  }
+
+  static Future<MetadataParseResult> _runParseFromFile(String path) =>
+      Isolate.run(() => _parseFileInBackground(path));
+
+  static MetadataParseResult _parseFileInBackground(String path) =>
+      UnifiedMetadataParser.parseFromFile(
+        path,
+        useGradualRead: true,
+        useCache: false,
+      );
 
   /// 挂载旁路记录库里的固定词快照；PNG 内已有结构化快照时以 PNG 为准。
   ///
@@ -723,11 +734,7 @@ class ImageMetadataService {
       try {
         _checkCancelled(cancelToken);
 
-        final result = UnifiedMetadataParser.parseFromFile(
-          path,
-          useGradualRead: true,
-          useCache: true,
-        );
+        final result = await _runParseFromFile(path);
 
         parseStopwatch.stop();
 

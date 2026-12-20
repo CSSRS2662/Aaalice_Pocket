@@ -399,10 +399,10 @@ void main() {
     await tester.pump();
     expect(requestCount, 0);
 
-    await tester.pump(const Duration(seconds: 30));
+    await tester.pump(const Duration(minutes: 2));
     await tester.pump(const Duration(milliseconds: 250));
     expect(requestCount, 1);
-    await tester.pump(const Duration(seconds: 59));
+    await tester.pump(const Duration(minutes: 3, seconds: 59));
     expect(requestCount, 1);
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(milliseconds: 250));

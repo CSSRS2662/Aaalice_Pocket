@@ -1651,8 +1651,9 @@ class ImageEditorWorkspaceState extends State<ImageEditorWorkspace> {
                     focusAreaRect: focusAreaRect,
                     contextCrop: contextCrop,
                     repaint: Listenable.merge([
-                      _state.renderNotifier,
                       _state.canvasController,
+                      _state.frameNotifier,
+                      _state.framePreviewNotifier,
                     ]),
                   ),
                 ),

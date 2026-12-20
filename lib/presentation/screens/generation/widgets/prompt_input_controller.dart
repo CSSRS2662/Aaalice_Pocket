@@ -43,11 +43,16 @@ class PromptInputController extends ChangeNotifier {
   late final PromptGroupCollection positiveGroups;
   late final PromptGroupCollection negativeGroups;
 
+  static const Duration _persistDebounce = Duration(milliseconds: 350);
+
   final LocalStorageService? _storage;
   ValueNotifier<bool>? _negativeModeNotifier;
   bool _isNegativeMode;
   PromptEditorMode _editorMode = PromptEditorMode.single;
   bool _restoringSnapshot = false;
+  Timer? _persistTimer;
+  bool _hasPendingPersist = false;
+  String? _lastPersistedGroupState;
 
   bool get isNegativeMode => _isNegativeMode;
   PromptEditorMode get editorMode => _editorMode;
@@ -97,15 +102,33 @@ class PromptInputController extends ChangeNotifier {
   }
 
   void syncPrompt(String prompt) {
-    _alignGroupsWithPrompt(negative: false, prompt: prompt);
-    if (promptController.text != prompt) promptController.text = prompt;
-    _persistGroupState();
+    final groupsChanged = _alignGroupsWithPrompt(
+      negative: false,
+      prompt: prompt,
+    );
+    var textChanged = false;
+    if (promptController.text != prompt) {
+      promptController.text = prompt;
+      textChanged = true;
+    }
+    if (!groupsChanged && textChanged) {
+      _persistGroupState();
+    }
   }
 
   void syncNegativePrompt(String prompt) {
-    _alignGroupsWithPrompt(negative: true, prompt: prompt);
-    if (negativeController.text != prompt) negativeController.text = prompt;
-    _persistGroupState();
+    final groupsChanged = _alignGroupsWithPrompt(
+      negative: true,
+      prompt: prompt,
+    );
+    var textChanged = false;
+    if (negativeController.text != prompt) {
+      negativeController.text = prompt;
+      textChanged = true;
+    }
+    if (!groupsChanged && textChanged) {
+      _persistGroupState();
+    }
   }
 
   String commitGroupedPrompt({required bool negative}) {
@@ -211,12 +234,14 @@ class PromptInputController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _alignGroupsWithPrompt({
+  bool _alignGroupsWithPrompt({
     required bool negative,
     required String prompt,
   }) {
     final groups = groupsFor(negative);
-    if (!groups.matchesPrompt(prompt)) groups.replaceWith(prompt);
+    if (groups.matchesPrompt(prompt)) return false;
+    groups.replaceWith(prompt);
+    return true;
   }
 
   void _restoreGroupState({
@@ -252,6 +277,17 @@ class PromptInputController extends ChangeNotifier {
   }
 
   void _persistGroupState() {
+    if (_storage == null) return;
+    _hasPendingPersist = true;
+    _persistTimer?.cancel();
+    _persistTimer = Timer(_persistDebounce, _flushGroupStatePersistence);
+  }
+
+  void _flushGroupStatePersistence() {
+    _persistTimer?.cancel();
+    _persistTimer = null;
+    if (!_hasPendingPersist) return;
+    _hasPendingPersist = false;
     final storage = _storage;
     if (storage == null) return;
     final value = jsonEncode({
@@ -262,6 +298,8 @@ class PromptInputController extends ChangeNotifier {
       'positiveSections': positiveGroups.toJson(),
       'negativeSections': negativeGroups.toJson(),
     });
+    if (value == _lastPersistedGroupState) return;
+    _lastPersistedGroupState = value;
     unawaited(storage.setSetting(StorageKeys.promptGroupEditorState, value));
   }
 
@@ -274,6 +312,7 @@ class PromptInputController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _flushGroupStatePersistence();
     _negativeModeNotifier?.removeListener(_onExternalNegativeModeChanged);
     promptFocusNode.removeListener(_notifyFocusChanged);
     negativeFocusNode.removeListener(_notifyFocusChanged);

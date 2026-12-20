@@ -315,16 +315,22 @@ class CompletionTileMeasure {
 /// Measures tiles with text painters, caching natural sizes per content.
 class CompletionTileMeasurer {
   final Map<String, CompletionTileMeasure> _cache = {};
+  final Map<String, double> _heightCache = {};
   String? _metricsSignature;
+
+  void _ensureMetrics(CompletionTileMetrics metrics) {
+    if (_metricsSignature != metrics.signature) {
+      _cache.clear();
+      _heightCache.clear();
+      _metricsSignature = metrics.signature;
+    }
+  }
 
   CompletionTileMeasure measure(
     CompletionTileContent content,
     CompletionTileMetrics metrics,
   ) {
-    if (_metricsSignature != metrics.signature) {
-      _cache.clear();
-      _metricsSignature = metrics.signature;
-    }
+    _ensureMetrics(metrics);
     if (_cache.length > 2000) _cache.clear();
     return _cache.putIfAbsent(
       content.signature,
@@ -339,6 +345,12 @@ class CompletionTileMeasurer {
     CompletionTileMeasure natural,
     double width,
   ) {
+    _ensureMetrics(metrics);
+    if (_heightCache.length > 2000) _heightCache.clear();
+    final key = '${content.signature}|${width.round()}';
+    final cached = _heightCache[key];
+    if (cached != null) return cached;
+
     final inner = width - CompletionTileMetrics.horizontalPadding * 2;
     final tag = _painter(
       content.candidate.canonicalTag,
@@ -361,7 +373,9 @@ class CompletionTileMeasurer {
         CompletionTileMetrics.bottomPadding;
     tag.dispose();
     secondary.dispose();
-    return math.max(height, metrics.minHeight);
+    final resolved = math.max(height, metrics.minHeight);
+    _heightCache[key] = resolved;
+    return resolved;
   }
 
   CompletionTileMeasure _measure(

@@ -19,7 +19,6 @@ import '../../core/utils/nai_resolution_adapter.dart';
 import '../../core/utils/prompt_preset_resolution.dart';
 import '../../data/datasources/remote/nai_image_generation_api_service.dart';
 import '../../data/models/character/character_prompt.dart' as ui_character;
-import '../../data/models/fixed_tag/fixed_tag_entry.dart';
 import '../../data/models/fixed_tag/fixed_tag_usage_snapshot.dart';
 import '../../data/models/gallery/character_panel_snapshot.dart';
 import '../../data/models/gallery/nai_image_metadata.dart';
@@ -59,6 +58,7 @@ import 'quality_preset_provider.dart';
 import 'queue_execution_provider.dart';
 import 'subscription_provider.dart';
 import 'system_album_provider.dart';
+import 'third_party_wallet_balance_provider.dart';
 import 'uc_preset_provider.dart';
 
 export 'generation/generation_models.dart';
@@ -317,9 +317,11 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
     if (_isDisposed || state.isBusy) {
       return;
     }
-    final firstRandomSeed = Random().nextInt(
+    final random = Random();
+    final firstRandomSeed = random.nextInt(
       ImageGenerationCoordinator.randomSeedExclusiveUpperBound,
     );
+    const loadingStyles = GenerationLoadingStyle.values;
     state = state.copyWith(
       isSubmitting: true,
       currentImage: 1,
@@ -329,6 +331,7 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
       batchWidth: params.width,
       batchHeight: params.height,
       activeSeed: params.seed >= 0 ? params.seed : firstRandomSeed,
+      loadingStyle: loadingStyles[random.nextInt(loadingStyles.length)],
       progress: 0,
       errorMessage: state.errorMessage,
     );
@@ -339,6 +342,9 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
     final subscription = ref.exists(subscriptionNotifierProvider)
         ? ref.read(subscriptionNotifierProvider.notifier)
         : null;
+    final walletSession = ref.read(thirdPartyWalletEndpointProvider) == null
+        ? null
+        : ref.read(authNotifierProvider);
     final invocationId = ++_invocationCounter;
     _activeInvocationId = invocationId;
     AndroidGenerationTask? foreground;
@@ -495,6 +501,11 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
         if (event is GenerationRequestStarted) {
           currentBatch = (event.startImage - 1) ~/ command.batchSize + 1;
         }
+        if (event is GenerationRequestCompleted &&
+            walletSession != null &&
+            identical(walletSession, ref.read(authNotifierProvider))) {
+          unawaited(ref.refresh(thirdPartyWalletBalanceProvider.future));
+        }
         if (state.isGenerating) {
           foreground?.update(
             current: currentBatch,
@@ -560,16 +571,20 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
     }
     final aliases = ref.read(aliasResolverServiceProvider.notifier);
     final fixedTags = ref.read(fixedTagsNotifierProvider);
-    // Fixed tags the included characters carry stay out of the main prompt.
     final claimed = panelSent
-        ? ref.read(characterPromptNotifierProvider.notifier).claimedFixedTags()
+        ? fixedTags.characterOnlyFixedTags(
+            ref
+                .read(characterPromptNotifierProvider.notifier)
+                .claimedFixedTags(),
+          )
         : const <String>{};
     final mainFixedTags = claimed.isEmpty
-        ? fixedTags.entries
-        : [
-            for (final entry in fixedTags.entries)
-              if (!claimed.contains(entry.id)) entry,
-          ];
+        ? fixedTags
+        : fixedTags.copyWith(
+            entries: fixedTags.entries
+                .where((entry) => !claimed.contains(entry.id))
+                .toList(),
+          );
     final exclusionRules = ref.read(promptExclusionProvider);
     final storage = ref.read(localStorageServiceProvider);
     String filterCharacter(String id, String text, bool negative) {
@@ -637,10 +652,7 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
                       ),
                   ];
                 },
-          fixedTagUsageSnapshot: FixedTagUsageSnapshot.capture(
-            fixedTags.entries,
-            claimedIds: claimed,
-          ),
+          fixedTagUsageSnapshot: fixedTags.captureUsage(claimedIds: claimed),
         ),
         characters: GenerationCharacterPreparation(
           read: (_) {
@@ -1329,9 +1341,7 @@ class ImageGenerationNotifier extends _$ImageGenerationNotifier {
     ];
     final fixedTagUsageSnapshot =
         (images.isEmpty ? null : images.first.fixedTagUsageSnapshot) ??
-        FixedTagUsageSnapshot.capture(
-          ref.read(fixedTagsNotifierProvider).entries,
-        );
+        ref.read(fixedTagsNotifierProvider).captureUsage();
     return _lifecycle().saveImages(
       images,
       params,

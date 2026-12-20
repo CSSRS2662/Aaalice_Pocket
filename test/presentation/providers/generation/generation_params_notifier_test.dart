@@ -203,8 +203,93 @@ void main() {
         .single;
     expect(reference.type, PreciseRefType.characterAndStyle);
     expect(reference.preferSameOutfit, isNull);
+    expect(reference.groupId, isNull);
+    expect(
+      container
+          .read(generationParamsNotifierProvider)
+          .preciseReferenceGroupNames,
+      isEmpty,
+    );
     await notifier.saveGenerationState();
   });
+
+  test(
+    'precise reference groups and effective switches survive restore',
+    () async {
+      final storage = _FakeGenerationStateStorage();
+      ProviderContainer createContainer() {
+        final container = ProviderContainer(
+          overrides: [
+            vibeLibraryStorageServiceProvider.overrideWithValue(storage),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      final initial = createContainer();
+      final notifier = initial.read(generationParamsNotifierProvider.notifier);
+      await notifier.restoreGenerationState();
+      for (var i = 1; i <= 3; i++) {
+        notifier.addPreciseReference(
+          Uint8List.fromList([i]),
+          type: PreciseRefType.style,
+        );
+      }
+      final references = initial
+          .read(generationParamsNotifierProvider)
+          .preciseReferences;
+      notifier.savePreciseReferenceGroup(
+        name: 'Style',
+        members: {references[0], references[1]},
+      );
+      final id = initial
+          .read(generationParamsNotifierProvider)
+          .preciseReferenceGroupNames
+          .keys
+          .single;
+      notifier.setPreciseReferenceGroupEnabled(id, false);
+      notifier.updatePreciseReference(1, enabled: true);
+      await notifier.saveGenerationState();
+
+      final reopened = createContainer();
+      final reopenedNotifier = reopened.read(
+        generationParamsNotifierProvider.notifier,
+      );
+      await reopenedNotifier.restoreGenerationState();
+      final restored = reopened.read(generationParamsNotifierProvider);
+      expect(restored.preciseReferenceGroupNames, {id: 'Style'});
+      expect(restored.preciseReferences.map((r) => r.image.single), [1, 2, 3]);
+      expect(restored.preciseReferences.map((r) => r.groupId), [id, id, null]);
+      expect(restored.preciseReferences.map((r) => r.enabled), [
+        false,
+        true,
+        true,
+      ]);
+
+      reopenedNotifier.savePreciseReferenceGroup(
+        groupId: id,
+        name: 'Clothing',
+        members: {restored.preciseReferences[1]},
+      );
+      final edited = reopened.read(generationParamsNotifierProvider);
+      expect(edited.preciseReferenceGroupNames, {id: 'Clothing'});
+      expect(edited.preciseReferences.map((r) => r.groupId), [null, id, null]);
+      reopenedNotifier.removePreciseReferenceGroup(id);
+      final ungrouped = reopened.read(generationParamsNotifierProvider);
+      expect(ungrouped.preciseReferenceGroupNames, isEmpty);
+      expect(
+        ungrouped.preciseReferences.map((r) => r.groupId),
+        everyElement(isNull),
+      );
+      expect(ungrouped.preciseReferences.map((r) => r.enabled), [
+        false,
+        true,
+        true,
+      ]);
+      await reopenedNotifier.saveGenerationState();
+    },
+  );
 
   // 同一事件内连续两次输入若都延后写入，会留下过期写入并与 prompt_input 的
   // 回写监听形成永久振荡。非构建阶段必须同步落地。

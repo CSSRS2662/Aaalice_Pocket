@@ -252,6 +252,30 @@ void main() {
     expect(mosaicEntries, hasLength(1));
     expect(watermarkEntries, hasLength(1));
   });
+
+  test('in-memory cache stays coherent when storage changes externally', () async {
+    final mosaic = MosaicDerivativeRegistry(storage);
+    final first = p.join(directory.path, 'cached_first_redacted.png');
+    final second = p.join(directory.path, 'cached_second_redacted.png');
+    final source = p.join(directory.path, 'cached_source.png');
+
+    await mosaic.register(outputPath: first, sourcePath: source);
+    expect(mosaic.find(first)?.sourcePath, p.normalize(source));
+    expect(mosaic.find(second), isNull);
+
+    await storage.setSetting(
+      StorageKeys.mosaicDerivativeRegistryV1,
+      jsonEncode({
+        p.normalize(second): {
+          'source': p.normalize(source),
+          'createdAt': DateTime.utc(2026, 2, 1).toIso8601String(),
+        },
+      }),
+    );
+
+    expect(mosaic.find(first), isNull);
+    expect(mosaic.find(second)?.sourcePath, p.normalize(source));
+  });
 }
 
 Map<String, Object?> _legacyEntries(String directoryPath, int count) {

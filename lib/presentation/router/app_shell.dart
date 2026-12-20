@@ -288,9 +288,9 @@ class _MainShellState extends ConsumerState<MainShell> {
     return AgentQuestionNotifications(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final mediaQuery = MediaQuery.of(context);
+          final horizontalPadding = MediaQuery.paddingOf(context).horizontal;
           final safeUsableWidth =
-              (constraints.maxWidth - mediaQuery.padding.horizontal)
+              (constraints.maxWidth - horizontalPadding)
                   .clamp(0.0, double.infinity)
                   .toDouble();
           final sizeClass = WindowSizeClass.fromWidth(safeUsableWidth);

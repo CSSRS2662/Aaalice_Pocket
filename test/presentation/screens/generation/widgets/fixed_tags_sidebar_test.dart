@@ -74,6 +74,82 @@ void main() {
     }
   });
 
+  testWidgets('style badges follow activation in the main and recent grids', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 850);
+    addTearDown(tester.view.reset);
+    final category = TagLibraryCategory.create(name: '风格');
+    final first = FixedTagEntry.create(
+      name: '水彩',
+      content: 'watercolor',
+      categoryId: category.id,
+      enabled: false,
+      position: FixedTagPosition.suffix,
+    );
+    final second = FixedTagEntry.create(
+      name: '水墨',
+      content: 'ink painting',
+      categoryId: category.id,
+      enabled: false,
+      sortOrder: 1,
+    );
+    final ordinary = FixedTagEntry.create(
+      name: '背景',
+      content: 'indoors',
+      sortOrder: 2,
+    );
+    final storage = _SidebarTestStorage(
+      fixedEntries: [first, second, ordinary],
+      categories: [category],
+      libraryEntries: const [],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStorageServiceProvider.overrideWithValue(storage)],
+        child: const MaterialApp(
+          locale: Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: FixedTagsDialog()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder chip(FixedTagEntry entry, {bool recent = false}) => find.byKey(
+      ValueKey('fixed-tag-${recent ? 'recent' : 'entry'}-${entry.id}'),
+    );
+    Finder badge(FixedTagEntry entry, {bool recent = false}) => find.descendant(
+      of: chip(entry, recent: recent),
+      matching: find.byType(FixedTagRankBadge),
+    );
+    expect(find.byType(FixedTagRankBadge), findsNothing);
+    await tester.tap(chip(second));
+    await tester.pumpAndSettle();
+    await tester.tap(chip(first));
+    await tester.pumpAndSettle();
+
+    expect(badge(ordinary), findsNothing);
+    expect(tester.widget<FixedTagRankBadge>(badge(second)).rank, 1);
+    expect(tester.widget<FixedTagRankBadge>(badge(first)).rank, 2);
+    final firstRecent = chip(first, recent: true);
+    final secondRecent = chip(second, recent: true);
+    expect(
+      tester.getTopLeft(secondRecent).dx,
+      lessThan(tester.getTopLeft(firstRecent).dx),
+    );
+    expect(
+      tester.getTopRight(badge(first, recent: true)).dx,
+      greaterThan(tester.getCenter(firstRecent).dx),
+    );
+    await tester.tap(secondRecent);
+    await tester.pumpAndSettle();
+    expect(badge(second, recent: true), findsNothing);
+    expect(tester.widget<FixedTagRankBadge>(badge(first)).rank, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('management chip toggles the entry on tap', (tester) async {
     final entry = FixedTagEntry.create(
       name: 'clickable fixed tag',

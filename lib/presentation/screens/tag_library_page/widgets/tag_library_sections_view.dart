@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/utils/localization_extension.dart';
 import '../../../../data/models/tag_library/tag_library_category.dart';
 import '../../../../data/models/tag_library/tag_library_entry.dart';
+import '../../../widgets/common/quiet_scrollbar.dart';
 import '../../../widgets/tag_library/library_group_style.dart';
 import '../tag_library_sections.dart';
 import 'entry_card.dart';
@@ -44,7 +45,7 @@ class TagLibrarySectionsView extends StatelessWidget {
           textScaler.scale(14) / 14,
           cardExtent: extent,
         );
-        return CustomScrollView(
+        final scrollView = CustomScrollView(
           key: const ValueKey('tag-library-sections'),
           controller: scrollController,
           slivers: [
@@ -76,6 +77,10 @@ class TagLibrarySectionsView extends StatelessWidget {
             ],
             SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
           ],
+        );
+        return QuietScrollbar(
+          controller: scrollController,
+          child: scrollView,
         );
       },
     );

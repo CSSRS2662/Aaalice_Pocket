@@ -6,8 +6,9 @@ import '../../core/constants/storage_keys.dart';
 import '../../core/services/display_refresh_rate_service.dart';
 import '../../core/storage/local_storage_service.dart';
 
-/// Whether this device runs at the panel's fastest refresh rate. On by
-/// default; a device setting, so it is not cloud-synced.
+/// Whether this device locks to the panel's fastest refresh rate instead of
+/// following the system's adaptive (LTPO/VRR) rate. Off by default; a device
+/// setting, so it is not cloud-synced.
 class HighRefreshRateNotifier extends Notifier<bool> {
   @override
   bool build() {
@@ -16,13 +17,14 @@ class HighRefreshRateNotifier extends Notifier<bool> {
             .read(localStorageServiceProvider)
             .getSetting<bool>(
               StorageKeys.displayHighRefreshRate,
-              defaultValue: true,
+              defaultValue: false,
             ) ??
-        true;
-    // The activity already asked for the fastest mode at launch.
-    if (!enabled) {
+        false;
+    // The activity follows the system rate at launch; request the fastest
+    // mode only when the user explicitly turned on High Refresh Rate.
+    if (enabled) {
       unawaited(
-        ref.read(displayRefreshRateServiceProvider).setHighRefreshRate(false),
+        ref.read(displayRefreshRateServiceProvider).setHighRefreshRate(true),
       );
     }
     return enabled;

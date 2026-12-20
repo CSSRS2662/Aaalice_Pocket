@@ -220,31 +220,34 @@ class _PolarChartPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
       );
+      try {
+        for (var hour = 0; hour < 24; hour += 3) {
+          final angle = (hour * 15 - 90) * math.pi / 180;
+          final labelRadius = radius + 18;
+          final point = Offset(
+            center.dx + labelRadius * math.cos(angle),
+            center.dy + labelRadius * math.sin(angle),
+          );
 
-      for (var hour = 0; hour < 24; hour += 3) {
-        final angle = (hour * 15 - 90) * math.pi / 180;
-        final labelRadius = radius + 18;
-        final point = Offset(
-          center.dx + labelRadius * math.cos(angle),
-          center.dy + labelRadius * math.sin(angle),
-        );
-
-        textPainter.text = TextSpan(
-          text: hour.toString().padLeft(2, '0'),
-          style: TextStyle(
-            color: textColor.withValues(alpha: animationValue),
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-          ),
-        );
-        textPainter.layout();
-        textPainter.paint(
-          canvas,
-          Offset(
-            point.dx - textPainter.width / 2,
-            point.dy - textPainter.height / 2,
-          ),
-        );
+          textPainter.text = TextSpan(
+            text: hour.toString().padLeft(2, '0'),
+            style: TextStyle(
+              color: textColor.withValues(alpha: animationValue),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          );
+          textPainter.layout();
+          textPainter.paint(
+            canvas,
+            Offset(
+              point.dx - textPainter.width / 2,
+              point.dy - textPainter.height / 2,
+            ),
+          );
+        }
+      } finally {
+        textPainter.dispose();
       }
     }
   }

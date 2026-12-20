@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/scheduler.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/model_capabilities.dart';
@@ -31,7 +32,9 @@ part 'generation_params_notifier.g.dart';
 /// 图像生成参数 Notifier
 @Riverpod(keepAlive: true)
 class GenerationParamsNotifier extends _$GenerationParamsNotifier {
-  LocalStorageService get _storage => ref.read(localStorageServiceProvider);
+  static const Duration _promptPersistDebounce = Duration(milliseconds: 350);
+
+  late LocalStorageService _storage;
 
   late final GenerationParamsPersistenceService _persistence;
   VibeReferenceService? _vibeReferenceService;
@@ -39,6 +42,9 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
       _vibeReferenceService ??= _createVibeReferenceService();
   SubscriptionNotifier? _subscriptionNotifier;
   Future<void>? _generationStateRestoreInFlight;
+  Timer? _promptPersistTimer;
+  String? _pendingLastPrompt;
+  String? _pendingLastNegativePrompt;
   bool _hasAppliedGenerationStateRestore = false;
   bool _isDisposed = false;
 
@@ -49,6 +55,7 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
       GenerationStateSnapshot(
         vibeReferences: state.vibeReferencesV4,
         preciseReferences: state.preciseReferences,
+        preciseReferenceGroupNames: state.preciseReferenceGroupNames,
         normalizeVibeStrength: state.normalizeVibeStrength,
       );
 
@@ -89,9 +96,10 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
 
   @override
   ImageParams build() {
+    _storage = ref.read(localStorageServiceProvider);
     final referenceStorage = ref.read(vibeLibraryStorageServiceProvider);
     _persistence = GenerationParamsPersistenceService(
-      localStorage: ref.read(localStorageServiceProvider),
+      localStorage: _storage,
       referenceStorage: referenceStorage,
     );
     _vibeReferenceService = _createVibeReferenceService(
@@ -99,6 +107,7 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
     );
     ref.onDispose(() {
       _isDisposed = true;
+      _flushPendingPromptPersistence();
       _persistence.dispose();
     });
 
@@ -147,11 +156,10 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
   /// 永不排空，应用整体卡死。只在构建/布局阶段延后到帧尾，以免在构建期间
   /// 修改 provider。
   void updatePrompt(String prompt) {
-    final storage = _storage;
     _applyPromptUpdate(() {
-      if (_isDisposed) return;
+      if (_isDisposed || state.prompt == prompt) return;
       state = state.copyWith(prompt: prompt);
-      storage.setLastPrompt(prompt);
+      _schedulePromptPersistence(prompt: prompt);
     });
   }
 
@@ -159,12 +167,36 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
   ///
   /// 写入时机同 [updatePrompt]。
   void updateNegativePrompt(String negativePrompt) {
-    final storage = _storage;
     _applyPromptUpdate(() {
-      if (_isDisposed) return;
+      if (_isDisposed || state.negativePrompt == negativePrompt) return;
       state = state.copyWith(negativePrompt: negativePrompt);
-      storage.setLastNegativePrompt(negativePrompt);
+      _schedulePromptPersistence(negativePrompt: negativePrompt);
     });
+  }
+
+  void _schedulePromptPersistence({String? prompt, String? negativePrompt}) {
+    if (prompt != null) _pendingLastPrompt = prompt;
+    if (negativePrompt != null) _pendingLastNegativePrompt = negativePrompt;
+    _promptPersistTimer?.cancel();
+    _promptPersistTimer = Timer(
+      _promptPersistDebounce,
+      _flushPendingPromptPersistence,
+    );
+  }
+
+  void _flushPendingPromptPersistence() {
+    _promptPersistTimer?.cancel();
+    _promptPersistTimer = null;
+    final prompt = _pendingLastPrompt;
+    final negativePrompt = _pendingLastNegativePrompt;
+    _pendingLastPrompt = null;
+    _pendingLastNegativePrompt = null;
+    if (prompt != null) {
+      unawaited(_storage.setLastPrompt(prompt));
+    }
+    if (negativePrompt != null) {
+      unawaited(_storage.setLastNegativePrompt(negativePrompt));
+    }
   }
 
   void _applyPromptUpdate(void Function() apply) {
@@ -760,7 +792,7 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
       enabled: enabled ?? current.enabled,
     );
     state = state.copyWith(preciseReferences: newList);
-    _scheduleGenerationStateSave();
+    _scheduleGenerationStateSave(immediate: enabled != null);
   }
 
   /// 更新 Precise Reference 类型
@@ -787,11 +819,64 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
     _scheduleGenerationStateSave(immediate: true);
   }
 
+  void savePreciseReferenceGroup({
+    String? groupId,
+    required String name,
+    required Set<PreciseReference> members,
+  }) {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) return;
+    final names = state.preciseReferenceGroupNames;
+    if (groupId != null && !names.containsKey(groupId)) return;
+    final id = groupId ?? const Uuid().v4();
+    state = state.copyWith(
+      preciseReferenceGroupNames: {...names, id: trimmedName},
+      preciseReferences: [
+        for (final reference in state.preciseReferences)
+          if (members.contains(reference) && reference.groupId != id)
+            reference.copyWith(groupId: id)
+          else if (!members.contains(reference) && reference.groupId == id)
+            reference.copyWith(groupId: null)
+          else
+            reference,
+      ],
+    );
+    _scheduleGenerationStateSave(immediate: true);
+  }
+
+  void removePreciseReferenceGroup(String groupId) {
+    state = state.copyWith(
+      preciseReferenceGroupNames: {...state.preciseReferenceGroupNames}
+        ..remove(groupId),
+      preciseReferences: [
+        for (final reference in state.preciseReferences)
+          reference.groupId == groupId
+              ? reference.copyWith(groupId: null)
+              : reference,
+      ],
+    );
+    _scheduleGenerationStateSave(immediate: true);
+  }
+
+  void setPreciseReferenceGroupEnabled(String groupId, bool enabled) {
+    state = state.copyWith(
+      preciseReferences: [
+        for (final reference in state.preciseReferences)
+          reference.groupId == groupId && reference.enabled != enabled
+              ? reference.copyWith(enabled: enabled)
+              : reference,
+      ],
+    );
+    _scheduleGenerationStateSave(immediate: true);
+  }
+
   // ==================== 状态持久化 ====================
 
-  /// 保存当前 Vibe 和精准参考状态。
-  Future<void> saveGenerationState() =>
-      _persistence.save(_generationStateSnapshot);
+  /// 保存当前 Vibe、精准参考和待落盘的提示词状态。
+  Future<void> saveGenerationState() {
+    _flushPendingPromptPersistence();
+    return _persistence.save(_generationStateSnapshot);
+  }
 
   /// 恢复调用共享 service 的 single-flight Future；迟到结果不会写入已销毁状态。
   Future<void> restoreGenerationState() {
@@ -823,6 +908,7 @@ class GenerationParamsNotifier extends _$GenerationParamsNotifier {
           currentModel: state.model,
         ),
         preciseReferences: restored.preciseReferences,
+        preciseReferenceGroupNames: restored.preciseReferenceGroupNames,
         normalizeVibeStrength: restored.normalizeVibeStrength,
       );
       if (restored.shouldRewrite) unawaited(saveGenerationState());

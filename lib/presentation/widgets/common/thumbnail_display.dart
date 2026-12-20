@@ -1,10 +1,10 @@
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'package:image/image.dart' as img;
-
+import '../../../core/utils/image_header_dimensions.dart';
 import 'image_viewport_surface.dart';
 
 /// 缩略图显示组件
@@ -42,6 +42,9 @@ class ThumbnailDisplay extends StatefulWidget {
 }
 
 class _ThumbnailDisplayState extends State<ThumbnailDisplay> {
+  static const int _maxCachedDimensions = 256;
+  static final LinkedHashMap<String, Size> _dimensionCache = LinkedHashMap();
+
   Size? _imageSize;
   int _imageSizeRequestId = 0;
 
@@ -69,14 +72,26 @@ class _ThumbnailDisplayState extends State<ThumbnailDisplay> {
 
   Future<Size?> _readImageSize(String imagePath) async {
     final file = File(imagePath);
-    if (!await file.exists()) return null;
+    final stat = await file.stat();
+    if (stat.type != FileSystemEntityType.file || stat.size <= 0) return null;
+
+    final cacheKey =
+        '$imagePath|${stat.size}|${stat.modified.millisecondsSinceEpoch}';
+    final cached = _dimensionCache.remove(cacheKey);
+    if (cached != null) {
+      _dimensionCache[cacheKey] = cached;
+      return cached;
+    }
 
     try {
-      final bytes = await file.readAsBytes();
-      final decoder = img.findDecoderForData(bytes);
-      final info = decoder?.startDecode(bytes);
-      if (info == null) return null;
-      return Size(info.width.toDouble(), info.height.toDouble());
+      final dims = await ImageHeaderDimensions.read(imagePath);
+      if (dims == null || dims.width <= 0 || dims.height <= 0) return null;
+      final size = Size(dims.width.toDouble(), dims.height.toDouble());
+      _dimensionCache[cacheKey] = size;
+      while (_dimensionCache.length > _maxCachedDimensions) {
+        _dimensionCache.remove(_dimensionCache.keys.first);
+      }
+      return size;
     } catch (_) {
       return null;
     }

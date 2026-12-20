@@ -19,12 +19,19 @@ class InteractiveWorkGate {
   final List<_PendingIdleWork> _pending = <_PendingIdleWork>[];
   bool _draining = false;
   bool _windowFocused = true;
-  Completer<void>? _queueChanged;
+  Completer<void>? _stateSignal;
 
   void markInteraction() {
+    // Recording the timestamp is O(1) and avoids waking the idle queue on every
+    // 120-240Hz pointer move. Pending timers re-check `_lastInteraction` when
+    // they fire and reschedule once for the remaining quiet window.
     _lastInteraction = DateTime.now();
-    _signalStateChanged();
   }
+
+  /// Returns whether at least [quietPeriod] has elapsed since the last recorded
+  /// user interaction.
+  bool isQuietFor(Duration quietPeriod) =>
+      DateTime.now().difference(_lastInteraction) >= quietPeriod;
 
   void setWindowFocused(bool isFocused) {
     _windowFocused = isFocused;
@@ -33,8 +40,30 @@ class InteractiveWorkGate {
   }
 
   void _signalStateChanged() {
-    _queueChanged?.complete();
-    _queueChanged = null;
+    final signal = _stateSignal;
+    if (signal != null && !signal.isCompleted) {
+      signal.complete();
+    }
+    _stateSignal = null;
+  }
+
+  /// Waits until [_signalStateChanged] fires or [timeout] elapses.
+  /// Always cancels its [Timer] when woken early so no zombie timers accumulate.
+  Future<void> _waitForSignal({Duration? timeout}) async {
+    final signal = Completer<void>();
+    _stateSignal = signal;
+    Timer? timer;
+    if (timeout != null) {
+      timer = Timer(timeout, () {
+        if (!signal.isCompleted) signal.complete();
+      });
+    }
+    try {
+      await signal.future;
+    } finally {
+      timer?.cancel();
+      if (identical(_stateSignal, signal)) _stateSignal = null;
+    }
   }
 
   /// Admits one task at a time after its delay and a genuine interaction-free
@@ -55,8 +84,7 @@ class InteractiveWorkGate {
       action: action,
     );
     _pending.add(work);
-    _queueChanged?.complete();
-    _queueChanged = null;
+    _signalStateChanged();
     unawaited(_drain());
     return work.completer.future;
   }
@@ -70,13 +98,7 @@ class InteractiveWorkGate {
         _pending.sort((a, b) => _eligibleAt(a).compareTo(_eligibleAt(b)));
         final remaining = _eligibleAt(_pending.first).difference(now);
         if (remaining > Duration.zero) {
-          final changed = Completer<void>();
-          _queueChanged = changed;
-          await Future.any<void>(<Future<void>>[
-            Future<void>.delayed(remaining),
-            changed.future,
-          ]);
-          if (identical(_queueChanged, changed)) _queueChanged = null;
+          await _waitForSignal(timeout: remaining);
           continue;
         }
 
@@ -125,18 +147,52 @@ class InteractiveWorkGate {
     Duration quietPeriod = const Duration(seconds: 2),
     Duration pollInterval = const Duration(milliseconds: 200),
   }) async {
-    while (true) {
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      final isForeground =
-          lifecycle == null || lifecycle == AppLifecycleState.resumed;
-      final hasBeenQuiet =
-          DateTime.now().difference(_lastInteraction) >= quietPeriod;
-      final schedulerIdle =
-          SchedulerBinding.instance.transientCallbackCount == 0;
-      if (isForeground && _windowFocused && hasBeenQuiet && schedulerIdle) {
-        return;
+    final observer = _GateLifecycleObserver(_signalStateChanged);
+    WidgetsBinding.instance.addObserver(observer);
+    try {
+      while (true) {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        final isForeground =
+            lifecycle == null || lifecycle == AppLifecycleState.resumed;
+        final elapsedSinceInteraction = DateTime.now().difference(
+          _lastInteraction,
+        );
+        final hasBeenQuiet = elapsedSinceInteraction >= quietPeriod;
+        final schedulerIdle =
+            SchedulerBinding.instance.transientCallbackCount == 0;
+        if (isForeground && _windowFocused && hasBeenQuiet && schedulerIdle) {
+          return;
+        }
+        // Sleep without any polling timer while backgrounded or unfocused;
+        // lifecycle / focus callbacks wake this loop immediately.
+        if (!isForeground || !_windowFocused) {
+          await _waitForSignal();
+          continue;
+        }
+        if (!hasBeenQuiet) {
+          final wait = quietPeriod - elapsedSinceInteraction;
+          await _waitForSignal(
+            timeout: wait > Duration.zero ? wait : pollInterval,
+          );
+          continue;
+        }
+        await _waitForSignal(timeout: pollInterval);
       }
-      await Future<void>.delayed(pollInterval);
+    } finally {
+      WidgetsBinding.instance.removeObserver(observer);
+    }
+  }
+}
+
+class _GateLifecycleObserver with WidgetsBindingObserver {
+  _GateLifecycleObserver(this._onResume);
+
+  final VoidCallback _onResume;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _onResume();
     }
   }
 }

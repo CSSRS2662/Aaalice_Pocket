@@ -187,27 +187,15 @@ final startupInitializationTasksProvider = Provider<StartupInitializationTasks>(
         await CollectionRepository.instance.initialize();
       },
       initializeMainShellData: () async {
-        // 这些数据直接决定主页首帧和左侧导航首次点击的内容，必须在
-        // Splash 期间真实加载完成，而不是在主页上方做事件循环探测。
+        // 这些数据直接决定主页首帧和关键交互，必须在 Splash 期间加载完成。
+        // 移动端首屏为生成工作台：非首屏重模块（本地图库、Vibe/精准参考库、统计、
+        // 在线画廊、词库管理与随机词表）延迟到用户首次切页或启动空闲后按需加载，
+        // 避免冷启动阻塞 Splash 与集中占用内存/闪存 I/O。
+        final isMobile = PlatformCapabilities.operatingSystem.isMobile;
         final accountManager = ref.read(
           accountManagerNotifierProvider.notifier,
         );
         final accountLoad = accountManager.whenLoaded;
-        final localGalleryInitialization = ref
-            .read(localGalleryNotifierProvider.notifier)
-            .initialize();
-        final categoryInitialization = ref
-            .read(galleryCategoryNotifierProvider.notifier)
-            .whenLoaded();
-        final albumInitialization = ref
-            .read(galleryAlbumNotifierProvider.notifier)
-            .whenLoaded();
-        final vibeInitialization = ref
-            .read(vibeLibraryNotifierProvider.notifier)
-            .initialize();
-        final preciseRefInitialization = ref
-            .read(preciseRefLibraryNotifierProvider.notifier)
-            .initialize();
         final layoutState = ref.read(layoutStateNotifierProvider);
         final agentChatInitialization =
             ref
@@ -217,9 +205,6 @@ final startupInitializationTasksProvider = Provider<StartupInitializationTasks>(
                 )
             ? ref.read(agentChatNotifierProvider.notifier).ensureInitialized()
             : Future<void>.value();
-        final statisticsInitialization = ref
-            .read(statisticsNotifierProvider.notifier)
-            .preloadForWarmup();
         final generationStateRestore = ref
             .read(generationParamsNotifierProvider.notifier)
             .restoreGenerationState();
@@ -232,15 +217,27 @@ final startupInitializationTasksProvider = Provider<StartupInitializationTasks>(
         final tagLibraryLoad = ref
             .read(tagLibraryNotifierProvider.notifier)
             .whenLoaded;
-        final officialWordlists = ref.read(officialWordlistDataProvider.future);
-        final randomTagLibrary = ref.read(randomTagLibraryDataProvider.future);
-        final tagGroupCache = ref.read(tagGroupCacheServiceProvider).init();
 
-        // 这些包含同步本地解码；提前创建可避免首次切页时集中占用 UI isolate。
+        // 提示词固定词与多角色属于首屏生成工作台依赖，始终提前恢复。
         ref.read(fixedTagsNotifierProvider);
-        ref.read(tagLibraryPageNotifierProvider);
         ref.read(characterPromptNotifierProvider);
-        ref.read(onlineGalleryNotifierProvider);
+
+        final nonFirstScreenTasks = <Future<dynamic>>[];
+        if (!isMobile) {
+          nonFirstScreenTasks.addAll([
+            ref.read(localGalleryNotifierProvider.notifier).initialize(),
+            ref.read(galleryCategoryNotifierProvider.notifier).whenLoaded(),
+            ref.read(galleryAlbumNotifierProvider.notifier).whenLoaded(),
+            ref.read(vibeLibraryNotifierProvider.notifier).initialize(),
+            ref.read(preciseRefLibraryNotifierProvider.notifier).initialize(),
+            ref.read(statisticsNotifierProvider.notifier).preloadForWarmup(),
+            ref.read(officialWordlistDataProvider.future),
+            ref.read(randomTagLibraryDataProvider.future),
+            ref.read(tagGroupCacheServiceProvider).init(),
+          ]);
+          ref.read(tagLibraryPageNotifierProvider);
+          ref.read(onlineGalleryNotifierProvider);
+        }
 
         await accountLoad;
         final avatarPreload = AvatarImageCache.instance.preload(
@@ -256,22 +253,14 @@ final startupInitializationTasksProvider = Provider<StartupInitializationTasks>(
             .whenInitialized;
 
         await Future.wait([
-          localGalleryInitialization,
-          categoryInitialization,
-          albumInitialization,
-          vibeInitialization,
-          preciseRefInitialization,
           agentChatInitialization,
-          statisticsInitialization,
           generationStateRestore,
           generationHistoryRestore,
           randomPresetLoad,
           tagLibraryLoad,
-          officialWordlists,
-          randomTagLibrary,
-          tagGroupCache,
           avatarPreload,
           authInitialization,
+          ...nonFirstScreenTasks,
         ]);
       },
       runDeferredDataMaintenance: () async {
@@ -280,6 +269,14 @@ final startupInitializationTasksProvider = Provider<StartupInitializationTasks>(
           dataSource: GalleryDataSource(),
           localStorage: LocalStorageService(),
         ).importIfNeeded();
+        if (PlatformCapabilities.operatingSystem.isMobile) {
+          // 空闲期轻量预热随机词表缓存，图库/统计/Vibe/在线画廊仍保持切页按需加载。
+          await Future.wait([
+            ref.read(tagGroupCacheServiceProvider).init(),
+            ref.read(officialWordlistDataProvider.future),
+            ref.read(randomTagLibraryDataProvider.future),
+          ]);
+        }
       },
     );
   },

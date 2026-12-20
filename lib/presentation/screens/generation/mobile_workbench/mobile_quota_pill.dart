@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/utils/localization_extension.dart';
 import '../../../providers/cost_estimate_provider.dart';
 import '../../../providers/subscription_provider.dart';
+import '../../../providers/third_party_wallet_balance_provider.dart';
 import '../../../themes/core/layered_surface_style.dart';
 import '../../../themes/theme_extension.dart';
 import '../../../widgets/anlas/anlas_icon.dart';
@@ -25,6 +26,33 @@ class MobileQuotaPill extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final radius = BorderRadius.circular(theme.appTheme.controlRadius + 2);
+    if (ref.watch(thirdPartyWalletEndpointProvider) != null) {
+      final balance = ref.watch(thirdPartyWalletBalanceProvider).asData?.value;
+      return Material(
+        key: const ValueKey('generation-mobile-quota'),
+        color: controlSurfaceColor(theme.colorScheme),
+        borderRadius: radius,
+        child: InkWell(
+          onTap: () => ref.invalidate(thirdPartyWalletBalanceProvider),
+          borderRadius: radius,
+          child: SizedBox(
+            height: 44,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  balance ?? '-',
+                  style: (textStyle ?? theme.textTheme.titleSmall)?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final state = ref.watch(subscriptionNotifierProvider);
     final cost = ref.watch(estimatedCostProvider);
     final usage = watchVisibleOpusUsage(ref);
@@ -47,7 +75,6 @@ class MobileQuotaPill extends ConsumerWidget {
         : staminaText == null
         ? 'Anlas $balanceText · ${context.l10n.common_refresh}'
         : 'Anlas $balanceText · ${context.l10n.stamina_barSemantics(staminaText)}';
-    final radius = BorderRadius.circular(theme.appTheme.controlRadius + 2);
 
     void activate() {
       HapticFeedback.lightImpact();

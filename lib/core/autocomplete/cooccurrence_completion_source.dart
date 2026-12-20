@@ -1,4 +1,7 @@
+import 'dart:collection';
 import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show mapEquals;
 
 import '../database/datasources/cooccurrence_data_source.dart';
 import 'completion_models.dart';
@@ -73,7 +76,10 @@ class CooccurrenceCompletionSource implements CompletionSource {
   // Above the number of tags in the pack, so a long narrowed list is looked
   // up once.
   static const int _maxRememberedRecords = 40000;
+  static const int _maxRankCacheEntries = 32;
   final Map<String, TagCatalogRecord?> _records = {};
+  final LinkedHashMap<String, _CachedRankEntry> _rankCache = LinkedHashMap();
+  final Map<String, _InFlightRankEntry> _inFlightRanks = {};
 
   @override
   Future<List<CompletionCandidate>> search(CompletionQuery query) async {
@@ -121,6 +127,8 @@ class CooccurrenceCompletionSource implements CompletionSource {
       if (tag.isNotEmpty && !contextNames.contains(tag)) contextNames.add(tag);
     }
 
+    // Load the co-occurrence pack before querying the tag catalog so an
+    // unavailable pack fails fast without touching SQLite.
     final dataSource = await _loadDataSource();
     final contextRecords = await _recordsFor(contextNames);
     // The related tag decides whether names take part: after a general (or
@@ -134,18 +142,103 @@ class CooccurrenceCompletionSource implements CompletionSource {
         record == null ||
         RelatedTagScorer.isGeneral(record.category);
 
-    final usable = <(TagCatalogRecord, List<RelatedTag>, bool)>[];
-    for (final name in contextNames) {
-      final record = contextRecords[name];
-      if (record == null || record.postCount <= 0 || !takesPart(record)) {
-        continue;
+    final personal = Map<String, double>.unmodifiable(
+      _personalPairs?.call([
+            for (final name in contextNames)
+              if (takesPart(contextRecords[name])) name,
+          ]) ??
+          const <String, double>{},
+    );
+    final excluded = {...query.existingTags, ...contextNames};
+    final cacheKey = _rankCacheKey(
+      relatedTag: relatedTag,
+      contextNames: contextNames,
+      excluded: excluded,
+      categories: categories,
+    );
+    final cached = _rankCache.remove(cacheKey);
+    if (cached != null) {
+      if (mapEquals(cached.personal, personal)) {
+        _rankCache[cacheKey] = cached;
+        return cached.candidates;
       }
-      // A narrowed list reads every row of the tag that leads it.
-      final rowLimit = narrowed && usable.isEmpty
-          ? CompletionResultLimits.maxRelatedTags
-          : rowsPerContextTag;
-      final rows = await dataSource.getRelatedTags(name, limit: rowLimit);
-      if (rows.isNotEmpty) usable.add((record, rows, rows.length < rowLimit));
+    }
+    final inFlight = _inFlightRanks[cacheKey];
+    if (inFlight != null && mapEquals(inFlight.personal, personal)) {
+      return inFlight.future;
+    }
+
+    final future = _computeRank(
+      dataSource: dataSource,
+      contextNames: contextNames,
+      contextRecords: contextRecords,
+      takesPart: takesPart,
+      personal: personal,
+      excluded: excluded,
+      categories: categories,
+      narrowed: narrowed,
+    );
+    final entry = _InFlightRankEntry(personal: personal, future: future);
+    _inFlightRanks[cacheKey] = entry;
+    try {
+      final candidates = await future;
+      _rankCache.remove(cacheKey);
+      _rankCache[cacheKey] = _CachedRankEntry(
+        personal: personal,
+        candidates: candidates,
+      );
+      while (_rankCache.length > _maxRankCacheEntries) {
+        _rankCache.remove(_rankCache.keys.first);
+      }
+      return candidates;
+    } finally {
+      if (identical(_inFlightRanks[cacheKey], entry)) {
+        _inFlightRanks.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<List<CompletionCandidate>> _computeRank({
+    required CooccurrenceDataSource dataSource,
+    required List<String> contextNames,
+    required Map<String, TagCatalogRecord> contextRecords,
+    required bool Function(TagCatalogRecord?) takesPart,
+    required Map<String, double> personal,
+    required Set<String> excluded,
+    required Set<TagCategory> categories,
+    required bool narrowed,
+  }) async {
+    final usable = <(TagCatalogRecord, List<RelatedTag>, bool)>[];
+    if (!narrowed) {
+      final eligible = <(String, TagCatalogRecord)>[
+        for (final name in contextNames)
+          if (contextRecords[name] case final record?
+              when record.postCount > 0 && takesPart(record))
+            (name, record),
+      ];
+      final fetched = await Future.wait([
+        for (final (name, _) in eligible)
+          dataSource.getRelatedTags(name, limit: rowsPerContextTag),
+      ]);
+      for (var index = 0; index < eligible.length; index++) {
+        final rows = fetched[index];
+        if (rows.isNotEmpty) {
+          usable.add((eligible[index].$2, rows, rows.length < rowsPerContextTag));
+        }
+      }
+    } else {
+      for (final name in contextNames) {
+        final record = contextRecords[name];
+        if (record == null || record.postCount <= 0 || !takesPart(record)) {
+          continue;
+        }
+        // A narrowed list reads every row of the tag that leads it.
+        final rowLimit = usable.isEmpty
+            ? CompletionResultLimits.maxRelatedTags
+            : rowsPerContextTag;
+        final rows = await dataSource.getRelatedTags(name, limit: rowLimit);
+        if (rows.isNotEmpty) usable.add((record, rows, rows.length < rowLimit));
+      }
     }
     // The nearest tag with data leads when the related tag itself has none.
     final shares = RelatedTagScorer.shares([
@@ -161,13 +254,6 @@ class CooccurrenceCompletionSource implements CompletionSource {
         ),
     ];
 
-    final personal =
-        _personalPairs?.call([
-          for (final name in contextNames)
-            if (takesPart(contextRecords[name])) name,
-        ]) ??
-        const {};
-    final excluded = {...query.existingTags, ...contextNames};
     // Narrowed, the other tags only reorder what the leading tag was seen
     // with; they bring in nothing of their own.
     final pool = <String>{
@@ -227,7 +313,19 @@ class CooccurrenceCompletionSource implements CompletionSource {
       if (popularity != 0) return popularity;
       return left.canonicalTag.compareTo(right.canonicalTag);
     });
-    return candidates;
+    return List<CompletionCandidate>.unmodifiable(candidates);
+  }
+
+  static String _rankCacheKey({
+    required String relatedTag,
+    required List<String> contextNames,
+    required Set<String> excluded,
+    required Set<TagCategory> categories,
+  }) {
+    final sortedExcluded = excluded.toList()..sort();
+    final sortedCategories = categories.map((c) => c.index).toList()..sort();
+    return '$relatedTag\u0000${contextNames.join('\u0001')}\u0000'
+        '${sortedExcluded.join('\u0001')}\u0000${sortedCategories.join(',')}';
   }
 
   /// Posts shared with the related tag, or with the closest context tag
@@ -258,4 +356,18 @@ class CooccurrenceCompletionSource implements CompletionSource {
 
   static String _normalize(String tag) =>
       tag.trim().toLowerCase().replaceAll(' ', '_');
+}
+
+class _CachedRankEntry {
+  const _CachedRankEntry({required this.personal, required this.candidates});
+
+  final Map<String, double> personal;
+  final List<CompletionCandidate> candidates;
+}
+
+class _InFlightRankEntry {
+  const _InFlightRankEntry({required this.personal, required this.future});
+
+  final Map<String, double> personal;
+  final Future<List<CompletionCandidate>> future;
 }

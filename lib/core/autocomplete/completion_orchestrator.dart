@@ -197,7 +197,10 @@ class CompletionOrchestrator extends ChangeNotifier {
         !isLibraryAlias &&
         !isRelatedQuery &&
         effectiveQuery.token.trim().length >= 2;
-    final canSupplement = isTyped && _supplementalSources.isNotEmpty;
+    final canSupplement =
+        isTyped &&
+        !effectiveQuery.usesLiteralTagMatching &&
+        _supplementalSources.isNotEmpty;
     final semanticEligible =
         isTyped &&
         effectiveQuery.isChinese &&

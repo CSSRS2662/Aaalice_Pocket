@@ -647,8 +647,8 @@ Future<void> _bootstrapApplication() async {
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
     AppLogger.i('Flutter first frame completed', 'Main');
-    // Applies a stored "follow the system" choice; the fastest mode is the
-    // activity's launch default.
+    // Applies a stored "high refresh rate" preference; by default the
+    // activity follows the system adaptive / LTPO refresh rate.
     if (PlatformCapabilities.current.supportsDisplayRefreshRateControl) {
       container.read(highRefreshRateProvider);
     }

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nai_launcher/core/autocomplete/e5_completion_source.dart';
+import 'package:nai_launcher/core/autocomplete/e5_tokenizer.dart';
 
 void main() {
   // Android copies pack files through a native whitelist; a file the manifest
@@ -45,5 +46,38 @@ void main() {
     expect(Directory('${root.path}/$stale').existsSync(), isFalse);
     expect(Directory('${root.path}/notes').existsSync(), isTrue);
     expect(File('${root.path}/${'c' * 64}').existsSync(), isTrue);
+  });
+
+  test('裁剪后的语义包文件大小与 manifest 一致且中英分词无 unk', () {
+    final manifest =
+        jsonDecode(
+              File('assets/semantic_search/manifest.json').readAsStringSync(),
+            )
+            as Map;
+    final files = manifest['files'] as Map;
+    for (final entry in files.entries) {
+      final file = File('assets/semantic_search/${entry.key}');
+      expect(file.existsSync(), isTrue, reason: '缺少语义包文件: ${entry.key}');
+      expect(
+        file.lengthSync(),
+        (entry.value as Map)['bytes'],
+        reason: '语义包文件大小与 manifest 不一致: ${entry.key}',
+      );
+    }
+
+    final tokenizer = E5Tokenizer(
+      File('assets/semantic_search/tokenizer.json').readAsStringSync(),
+    );
+    for (final sample in const [
+      '不穿袜子',
+      '衣服不要塞进裙子',
+      'JK制服 白色过膝袜 夕阳逆光',
+      'cyberpunk cityscape neon lights anime girl',
+    ]) {
+      final ids = tokenizer.encodeQuery(sample);
+      expect(ids.first, 0);
+      expect(ids.last, 2);
+      expect(ids.contains(3), isFalse, reason: '样本出现 <unk>: $sample -> $ids');
+    }
   });
 }

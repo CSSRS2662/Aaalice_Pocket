@@ -13,6 +13,7 @@ import 'package:nai_launcher/presentation/adaptive/interaction_policy.dart';
 import 'package:nai_launcher/presentation/providers/character_prompt_provider.dart';
 import 'package:nai_launcher/presentation/providers/image_generation_provider.dart';
 import 'package:nai_launcher/presentation/services/generation_prompt_transfer_service.dart';
+import 'package:nai_launcher/presentation/services/image_generation_reuse_preferences.dart';
 import 'package:nai_launcher/presentation/widgets/danbooru_post_card.dart';
 import 'package:nai_launcher/presentation/widgets/online_gallery/gallery_generation_transfer_dialog.dart';
 
@@ -46,9 +47,12 @@ void main() {
       sampler: Samplers.kDpmpp2m,
       seed: 123456,
     );
+    final storage = _MemoryStorage();
+    final preferences = ImageGenerationReusePreferences(storage);
+    await preferences.remember({'seed': true, 'varietyPlus': false});
     final container = ProviderContainer(
       overrides: [
-        localStorageServiceProvider.overrideWithValue(_MemoryStorage()),
+        localStorageServiceProvider.overrideWithValue(storage),
         characterPromptNotifierProvider.overrideWith(
           _TestCharacterPromptNotifier.new,
         ),
@@ -120,7 +124,7 @@ void main() {
     );
     await tester.ensureVisible(seedOption);
     await tester.pump();
-    await tester.tap(seedOption);
+    expect(tester.widget<CheckboxListTile>(seedOption).value, isTrue);
     await tester.tap(
       find.byKey(const ValueKey('gallery-generation-transfer-submit')),
     );
@@ -131,6 +135,13 @@ void main() {
     expect(params.seed, 123456);
     expect(params.model, ImageModels.animeDiffusionV5Full);
     expect((params.width, params.height), (832, 1216));
+    expect(preferences.read(), {
+      'seed': true,
+      'model': false,
+      'size': false,
+      'sampler': false,
+      'varietyPlus': false,
+    });
     expect(router.routeInformationProvider.value.uri.path, '/');
   });
 

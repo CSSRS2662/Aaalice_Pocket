@@ -4,6 +4,21 @@ import 'package:uuid/uuid.dart';
 part 'tag_library_category.freezed.dart';
 part 'tag_library_category.g.dart';
 
+const styleCategoryNames = [
+  '风格',
+  '風格',
+  '画风',
+  '畫風',
+  'style',
+  'styles',
+  'art style',
+  'スタイル',
+  '画風',
+];
+
+String normalizeLibraryCategoryName(String name) =>
+    name.trim().toLowerCase().replaceAll(RegExp(r'[\s_\-·・]+'), ' ');
+
 /// 词库分类数据模型
 ///
 /// 用于组织词库条目，支持无限层级嵌套
@@ -65,6 +80,16 @@ class TagLibraryCategory with _$TagLibraryCategory {
 
 /// 词库分类列表扩展
 extension TagLibraryCategoryListExtension on List<TagLibraryCategory> {
+  Set<String> get styleCategoryIds => {
+    for (final category in this)
+      if (styleCategoryNames.contains(
+        normalizeLibraryCategoryName(category.name),
+      )) ...{
+        category.id,
+        ...getDescendantIds(category.id),
+      },
+  };
+
   /// 获取根级分类
   List<TagLibraryCategory> get rootCategories =>
       where((c) => c.parentId == null).toList();
@@ -161,8 +186,7 @@ extension TagLibraryCategoryListExtension on List<TagLibraryCategory> {
 
   /// 更新排序顺序
   List<TagLibraryCategory> reindex() {
-    return asMap()
-        .entries
+    return asMap().entries
         .map((e) => e.value.copyWith(sortOrder: e.key))
         .toList();
   }

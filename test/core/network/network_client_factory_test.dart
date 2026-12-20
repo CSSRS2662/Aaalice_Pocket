@@ -27,7 +27,7 @@ void main() {
         );
         expect(client.changedCertificateValidation, isFalse);
         expect(client.changedConnectionFactory, isFalse);
-        expect(client.idleTimeout, const Duration(seconds: 3));
+        expect(client.idleTimeout, const Duration(seconds: 30));
         expect(dio.interceptors.whereType<LogInterceptor>(), isEmpty);
         dio.close();
       }, createHttpClient: (_) => client);

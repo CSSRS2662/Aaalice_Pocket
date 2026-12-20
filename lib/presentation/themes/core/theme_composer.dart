@@ -337,6 +337,42 @@ class ThemeComposer {
           TargetPlatform.linux: _ModularPageTransitionBuilder(motion),
         },
       ),
+
+      // Quiet Layered Utility 滚动条：静止隐藏、滚动呈现细胶囊滑块、拖拽微幅加粗并亮起主题色。
+      scrollbarTheme: ScrollbarThemeData(
+        interactive: true,
+        radius: const Radius.circular(999),
+        crossAxisMargin: 3,
+        mainAxisMargin: 8,
+        minThumbLength: 44,
+        thickness: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.dragged)) return 7.5;
+          if (states.contains(WidgetState.hovered)) return 6.0;
+          return 4.0;
+        }),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.dragged)) {
+            return colorScheme.primary.withValues(alpha: 0.88);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return colorScheme.onSurface.withValues(
+              alpha: effectiveBrightness == Brightness.dark ? 0.50 : 0.44,
+            );
+          }
+          return colorScheme.onSurface.withValues(
+            alpha: effectiveBrightness == Brightness.dark ? 0.36 : 0.30,
+          );
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.dragged)) {
+            return colorScheme.onSurface.withValues(
+              alpha: effectiveBrightness == Brightness.dark ? 0.08 : 0.06,
+            );
+          }
+          return Colors.transparent;
+        }),
+        trackBorderColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
     );
   }
 

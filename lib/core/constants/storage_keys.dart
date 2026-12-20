@@ -130,11 +130,15 @@ class StorageKeys {
   static const String advancedOptionsExpanded = 'advanced_options_expanded';
   static const String generationParamsMenuExpanded =
       'generation_params_menu_expanded';
+  static const String imageGenerationReuseSelections =
+      'image_generation_reuse_selections';
   static const String characterPanelExpanded = 'character_panel_expanded';
   static const String reversePromptExpanded = 'reverse_prompt_expanded';
   static const String img2imgExpanded = 'img2img_expanded';
   static const String vibeTransferExpanded = 'vibe_transfer_expanded';
   static const String preciseRefExpanded = 'precise_ref_expanded';
+  static const String preciseRefCollapsedGroupIds =
+      'precise_ref_collapsed_group_ids';
 
   // Panel Width Keys (面板宽度)
   static const String historyPanelWidth = 'history_panel_width';

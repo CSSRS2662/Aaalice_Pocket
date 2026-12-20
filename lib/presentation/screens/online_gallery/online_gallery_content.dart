@@ -20,6 +20,7 @@ import '../../providers/online_gallery_provider.dart';
 import '../../providers/selection_mode_provider.dart';
 import '../../services/gallery_prompt_projection_service.dart';
 import '../../services/generation_prompt_transfer_service.dart';
+import '../../widgets/common/scroll_to_top_button.dart';
 import '../../widgets/danbooru_post_card.dart';
 import '../../widgets/gallery/library_scroll_actions.dart';
 import '../../widgets/gelbooru_credentials_dialog.dart';
@@ -30,7 +31,7 @@ import 'online_gallery_screen_controller.dart';
 import 'online_gallery_scroll_prefetch_coordinator.dart';
 import 'online_gallery_utils.dart';
 
-class OnlineGalleryContent extends ConsumerWidget {
+class OnlineGalleryContent extends ConsumerStatefulWidget {
   const OnlineGalleryContent({
     super.key,
     required this.state,
@@ -45,26 +46,74 @@ class OnlineGalleryContent extends ConsumerWidget {
   final OnlineGalleryScreenCommands commands;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OnlineGalleryContent> createState() =>
+      _OnlineGalleryContentState();
+}
+
+class _OnlineGalleryContentState extends ConsumerState<OnlineGalleryContent> {
+  List<Object>? _cachedPosts;
+  Object? _cachedPromptTagSettings;
+  Object? _cachedOutputFilter;
+  int _cachedDetailsSignature = 0;
+  List<String> _cachedOrderedIds = const [];
+
+  List<String> _resolveOrderedIds({
+    required OnlineGalleryNotifier galleryNotifier,
+    required Object promptTagSettings,
+    required Object outputFilter,
+  }) {
+    final posts = widget.state.posts;
+    var detailsSignature = posts.length;
+    for (final item in posts) {
+      detailsSignature = Object.hash(
+        detailsSignature,
+        identityHashCode(galleryNotifier.peekDetail(item)),
+      );
+    }
+    if (identical(_cachedPosts, posts) &&
+        _cachedPromptTagSettings == promptTagSettings &&
+        _cachedOutputFilter == outputFilter &&
+        _cachedDetailsSignature == detailsSignature) {
+      return _cachedOrderedIds;
+    }
+    final orderedIds = List<String>.unmodifiable(
+      const GalleryPromptProjectionService().selectableStableKeys(
+        items: posts,
+        promptTagSettings: ref.read(onlineGalleryPromptTagSettingsProvider),
+        outputFilter: ref.read(onlineGalleryOutputFilterProvider),
+        detailForItem: galleryNotifier.peekDetail,
+      ),
+    );
+    _cachedPosts = posts;
+    _cachedPromptTagSettings = promptTagSettings;
+    _cachedOutputFilter = outputFilter;
+    _cachedDetailsSignature = detailsSignature;
+    _cachedOrderedIds = orderedIds;
+    return orderedIds;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final galleryNotifier = ref.read(onlineGalleryNotifierProvider.notifier);
+    final promptTagSettings = ref.watch(onlineGalleryPromptTagSettingsProvider);
+    final outputFilter = ref.watch(onlineGalleryOutputFilterProvider);
+    final orderedIds = _resolveOrderedIds(
+      galleryNotifier: galleryNotifier,
+      promptTagSettings: promptTagSettings,
+      outputFilter: outputFilter,
+    );
     return CardSelectionScope(
       selection: ref.watch(onlineGallerySelectionNotifierProvider),
       commands: ref.read(onlineGallerySelectionNotifierProvider.notifier),
-      orderedIds: const GalleryPromptProjectionService().selectableStableKeys(
-        items: state.posts,
-        promptTagSettings: ref.watch(onlineGalleryPromptTagSettingsProvider),
-        outputFilter: ref.watch(onlineGalleryOutputFilterProvider),
-        detailForItem: ref
-            .read(onlineGalleryNotifierProvider.notifier)
-            .peekDetail,
-      ),
+      orderedIds: orderedIds,
       child: CardSelectionShortcuts(
         child: _OnlineGalleryContentPresenter(
           context: context,
           ref: ref,
-          controller: controller,
-          scrollCoordinator: scrollCoordinator,
-          commands: commands,
-        ).build(Theme.of(context), state),
+          controller: widget.controller,
+          scrollCoordinator: widget.scrollCoordinator,
+          commands: widget.commands,
+        ).build(Theme.of(context), widget.state),
       ),
     );
   }
@@ -314,20 +363,24 @@ class _OnlineGalleryContentPresenter {
 
   /// 构建图片网格；手机上从顶部下拉刷新。
   Widget _buildImageGrid(ThemeData theme, OnlineGalleryState state) {
-    return LibraryScrollActions(
-      onRefresh: PlatformCapabilities.current.prefersContinuousLibraryScrolling
-          ? () => _refreshFromVisibleDraft(state)
-          : null,
-      child: OnlineGalleryGrid(
-        state: state,
-        controller: _controller,
-        preferredColumns: ref.watch(
-          gridColumnsProvider(GridColumnsSurface.onlineGallery),
+    return ScrollToTopOverlay(
+      controller: _controller.scrollController,
+      buttonKey: const ValueKey('online-gallery-scroll-to-top'),
+      child: LibraryScrollActions(
+        onRefresh: PlatformCapabilities.current.prefersContinuousLibraryScrolling
+            ? () => _refreshFromVisibleDraft(state)
+            : null,
+        child: OnlineGalleryGrid(
+          state: state,
+          controller: _controller,
+          preferredColumns: ref.watch(
+            gridColumnsProvider(GridColumnsSurface.onlineGallery),
+          ),
+          itemBuilder: (context, index, itemWidth, columnCount) =>
+              _buildGridItem(theme, state, index, itemWidth, columnCount),
+          footerBuilder: (context, itemWidth, columnCount) =>
+              _buildLoadMoreIndicator(theme, state),
         ),
-        itemBuilder: (context, index, itemWidth, columnCount) =>
-            _buildGridItem(theme, state, index, itemWidth, columnCount),
-        footerBuilder: (context, itemWidth, columnCount) =>
-            _buildLoadMoreIndicator(theme, state),
       ),
     );
   }

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../common/decoded_memory_image.dart';
 import '../common/image_viewport_surface.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/localization_extension.dart';
@@ -621,7 +622,10 @@ class _DiscordShareDialogState extends ConsumerState<DiscordShareDialog> {
       borderRadius: BorderRadius.circular(14),
       child: ColoredBox(
         color: ImageViewportSurface.background,
-        child: Image.memory(widget.imageBytes, fit: BoxFit.contain),
+        child: DecodedMemoryImage(
+          bytes: widget.imageBytes,
+          fit: BoxFit.contain,
+        ),
       ),
     );
     return Column(

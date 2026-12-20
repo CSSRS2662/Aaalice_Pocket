@@ -7,6 +7,7 @@ import 'package:nai_launcher/l10n/app_localizations.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/autocomplete/cooccurrence_data_pack_provider.dart';
+import 'core/autocomplete/e5_completion_source.dart';
 import 'core/cache/gallery_cache_manager.dart';
 import 'core/cache/local_gallery_thumbnail_provider.dart';
 import 'core/utils/app_logger.dart';
@@ -25,6 +26,7 @@ import 'presentation/providers/font_provider.dart';
 import 'presentation/providers/font_scale_provider.dart';
 import 'core/utils/locale_provider.dart';
 import 'presentation/providers/cloud_sync/cloud_sync_provider_wiring.dart';
+import 'presentation/providers/generation/generated_image_file_cache.dart';
 import 'presentation/mcp/providers/mcp_server_notifier.dart';
 import 'presentation/providers/krita/krita_bridge_notifier.dart';
 import 'presentation/providers/image_generation_provider.dart';
@@ -71,6 +73,8 @@ class _AppBootstrapEffectsState extends ConsumerState<AppBootstrapEffects>
   ProviderSubscription<dynamic>? _cooccurrenceDataPackSubscription;
   bool _queuePausedForBackground = false;
   bool _cloudSyncLifecycleRunning = false;
+  DateTime? _lastCloudSyncRestoreAt;
+  static const Duration _cloudSyncRestoreCooldown = Duration(minutes: 5);
 
   @override
   void initState() {
@@ -106,10 +110,14 @@ class _AppBootstrapEffectsState extends ConsumerState<AppBootstrapEffects>
     if (state == AppLifecycleState.resumed) {
       InteractiveWorkGate.instance.markInteraction();
       unawaited(_resumeQueueAfterBackground());
-      unawaited(_restoreCloudBackupConnection());
+      unawaited(_restoreCloudBackupConnection(fromResume: true));
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      // 退后台时释放 E5 ONNX 会话与向量索引，降低后台常驻内存占用。
+      if (ref.exists(e5CompletionSourceProvider)) {
+        ref.read(e5CompletionSourceProvider).unload();
+      }
       // 进入后台时队列照常执行（Android 由前台服务保活），只在引擎即将
       // 分离时暂停，下次启动从暂停处恢复。
       unawaited(
@@ -220,11 +228,17 @@ class _AppBootstrapEffectsState extends ConsumerState<AppBootstrapEffects>
     await ref.read(queueExecutionNotifierProvider.notifier).resume();
   }
 
-  Future<void> _restoreCloudBackupConnection() async {
+  Future<void> _restoreCloudBackupConnection({bool fromResume = false}) async {
     if (_cloudSyncLifecycleRunning) return;
+    final override = widget.cloudSyncLifecycle;
+    if (fromResume && override == null && _lastCloudSyncRestoreAt != null) {
+      final elapsed = DateTime.now().difference(_lastCloudSyncRestoreAt!);
+      if (elapsed < _cloudSyncRestoreCooldown) {
+        return;
+      }
+    }
     _cloudSyncLifecycleRunning = true;
     try {
-      final override = widget.cloudSyncLifecycle;
       if (override != null) {
         await override();
         return;
@@ -232,6 +246,7 @@ class _AppBootstrapEffectsState extends ConsumerState<AppBootstrapEffects>
 
       if (!mounted) return;
       await ref.read(cloudSyncApplicationServiceProvider).restorePersisted();
+      _lastCloudSyncRestoreAt = DateTime.now();
     } catch (error) {
       AppLogger.w(
         'Cloud backup connection restore failed: $error',
@@ -247,6 +262,10 @@ class _AppBootstrapEffectsState extends ConsumerState<AppBootstrapEffects>
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();
+    GeneratedImageFileCache.clear();
+    if (ref.exists(e5CompletionSourceProvider)) {
+      ref.read(e5CompletionSourceProvider).unload(clearCache: true);
+    }
     unawaited(
       GalleryCacheManager().clearL1MemoryCache().catchError((Object error) {
         AppLogger.w(
@@ -374,8 +393,8 @@ class NAILauncherApp extends ConsumerWidget {
 
           // 字体缩放全局应用
           builder: (context, child) {
-            final mediaQuery = MediaQuery.of(context);
-            final platformScale = mediaQuery.textScaler.scale(16) / 16;
+            final inheritedTextScaler = MediaQuery.textScalerOf(context);
+            final platformScale = inheritedTextScaler.scale(16) / 16;
             final effectiveScale = (platformScale * fontScale)
                 .clamp(0.8, 3.0)
                 .toDouble();
@@ -383,6 +402,28 @@ class NAILauncherApp extends ConsumerWidget {
             final iconBrightness = brightness == Brightness.dark
                 ? Brightness.light
                 : Brightness.dark;
+            Widget content = InteractionPolicyScope(
+              initialPolicy: PlatformCapabilities.current.isMobile
+                  ? InteractionPolicy.touchFirst
+                  : InteractionPolicy.neutral,
+              child: DesktopWindowFrame(
+                child: LargestDisplayFeatureSubScreen(
+                  child: DiscordShareTaskOverlay(child: child!),
+                ),
+              ),
+            );
+            // 默认缩放（fontScale == 1.0 且系统缩放在合法区间）下避免在根部调用
+            // MediaQuery.of(context)，防止键盘动画期间每帧 viewInsets 变化触发根部重建。
+            final needsTextScaleOverride =
+                fontScale != 1.0 || platformScale < 0.8 || platformScale > 3.0;
+            if (needsTextScaleOverride) {
+              content = MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(effectiveScale),
+                ),
+                child: content,
+              );
+            }
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: SystemUiOverlayStyle(
                 statusBarColor: Colors.transparent,
@@ -393,21 +434,7 @@ class NAILauncherApp extends ConsumerWidget {
                 systemNavigationBarIconBrightness: iconBrightness,
                 systemNavigationBarContrastEnforced: false,
               ),
-              child: MediaQuery(
-                data: mediaQuery.copyWith(
-                  textScaler: TextScaler.linear(effectiveScale),
-                ),
-                child: InteractionPolicyScope(
-                  initialPolicy: PlatformCapabilities.current.isMobile
-                      ? InteractionPolicy.touchFirst
-                      : InteractionPolicy.neutral,
-                  child: DesktopWindowFrame(
-                    child: LargestDisplayFeatureSubScreen(
-                      child: DiscordShareTaskOverlay(child: child!),
-                    ),
-                  ),
-                ),
-              ),
+              child: content,
             );
           },
         ),

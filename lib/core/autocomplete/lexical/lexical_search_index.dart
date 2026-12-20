@@ -36,13 +36,20 @@ class LexicalIndexSources {
   final String? zhDictionaryPath;
   final String? zhDictionaryVersion;
 
+  static final Expando<String> _assetDigestCache = Expando<String>(
+    'lexicalAssetDigest',
+  );
+
+  static String _cachedDigest(Uint8List bytes) =>
+      _assetDigestCache[bytes] ??= shortDigest(bytes);
+
   String get fingerprint => [
     'v${LexicalIndexSchema.version}',
     catalogVersion,
-    shortDigest(ameLexiconGz),
-    shortDigest(pinyinGz),
-    shortDigest(crossLingualGz),
-    if (pocketLexiconGz case final pocket?) 'pocket:${shortDigest(pocket)}',
+    _cachedDigest(ameLexiconGz),
+    _cachedDigest(pinyinGz),
+    _cachedDigest(crossLingualGz),
+    if (pocketLexiconGz case final pocket?) 'pocket:${_cachedDigest(pocket)}',
     zhDictionaryPath == null ? 'nozh' : 'zh:${zhDictionaryVersion ?? '?'}',
   ].join('|');
 }
@@ -114,10 +121,10 @@ class LexicalSearchIndex {
   Future<Database?> database() async {
     final current = _database;
     final now = DateTime.now();
-    // Inputs rarely change; re-check them at most every few seconds.
+    // Inputs rarely change; re-check them infrequently once open.
     if (current != null &&
         _lastCheck != null &&
-        now.difference(_lastCheck!) < const Duration(seconds: 5)) {
+        now.difference(_lastCheck!) < const Duration(seconds: 30)) {
       return current;
     }
     _lastCheck = now;

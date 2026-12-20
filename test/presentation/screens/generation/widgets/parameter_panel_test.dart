@@ -23,6 +23,8 @@ import 'package:nai_launcher/presentation/providers/generation/generation_params
 import 'package:nai_launcher/presentation/providers/krita/krita_bridge_notifier.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/generation_param_sections.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/parameter_panel.dart';
+import 'package:nai_launcher/presentation/screens/generation/widgets/precise_reference/precise_reference_group_section.dart';
+import 'package:nai_launcher/presentation/screens/generation/widgets/precise_reference/precise_reference_image_card.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/precise_reference_panel.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/reverse_prompt_panel.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/size_selector.dart';
@@ -558,6 +560,134 @@ void main() {
   });
 
   group('PreciseReferencePanel', () {
+    testWidgets(
+      'reference groups keep two mobile columns and synchronize switches',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(320, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final container = await _openPrecisePanel(
+          tester,
+          type: PreciseRefType.style,
+        );
+        final notifier = container.read(
+          generationParamsNotifierProvider.notifier,
+        );
+        notifier.addPreciseReference(
+          _validPngBytes(width: 5, height: 4),
+          type: PreciseRefType.style,
+        );
+        await tester.pumpAndSettle();
+
+        final first = find.byKey(
+          const ValueKey('precise-reference-enabled-switch-0'),
+        );
+        final second = find.byKey(
+          const ValueKey('precise-reference-enabled-switch-1'),
+        );
+        void expectTwoColumns() {
+          final left = tester.getCenter(first);
+          final right = tester.getCenter(second);
+          expect(left.dy, right.dy);
+          expect(right.dx, greaterThan(left.dx));
+        }
+
+        void expectCompactCards(double maxHeight) {
+          for (final card
+              in find.byType(PreciseReferenceImageCard).evaluate()) {
+            final cardFinder = find.byWidget(card.widget);
+            Finder control<T extends Widget>() =>
+                find.descendant(of: cardFinder, matching: find.byType(T));
+            final type = tester.getRect(
+              control<DropdownButton<PreciseRefType>>(),
+            );
+            final strength = tester.getRect(control<EditableDoubleField>());
+            final slider = tester.getRect(control<Slider>());
+            expect(
+              tester.getSize(cardFinder).height,
+              lessThanOrEqualTo(maxHeight),
+            );
+            expect((type.center.dy - strength.center.dy).abs(), lessThan(3));
+            expect(slider.top, greaterThanOrEqualTo(strength.bottom));
+          }
+        }
+
+        expectTwoColumns();
+        expectCompactCards(134);
+
+        final add = find.text('New reference group');
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Group name'),
+          'Two styles',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(CheckboxListTile, '1. Style'));
+        await tester.tap(find.widgetWithText(CheckboxListTile, '2. Style'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        final group = find.byKey(
+          const ValueKey('precise-reference-group-switch'),
+        );
+        expect(find.widgetWithText(TextField, 'Group name'), findsNothing);
+        expect(find.text('Two styles'), findsOneWidget);
+        expectTwoColumns();
+        expectCompactCards(120);
+        bool isOn(Finder finder) => tester.widget<Switch>(finder).value;
+        Future<void> toggle(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        expect(isOn(group), isTrue);
+        await toggle(group);
+        expect(isOn(first), isFalse);
+        expect(isOn(second), isFalse);
+        await toggle(first);
+        expect(isOn(first), isTrue);
+        expect(isOn(second), isFalse);
+        expect(isOn(group), isFalse);
+        expect(find.byTooltip('Some references enabled'), findsOneWidget);
+        await toggle(second);
+        expect(isOn(group), isTrue);
+        await toggle(first);
+        await toggle(group);
+        expect(isOn(first), isTrue);
+        expect(isOn(second), isTrue);
+        expect(isOn(group), isTrue);
+
+        final section = find.byType(PreciseReferenceGroupSection);
+        Finder groupIcon(IconData icon) =>
+            find.descendant(of: section, matching: find.byIcon(icon));
+        await toggle(groupIcon(Icons.expand_less));
+        expect(first, findsNothing);
+        final centerY = tester.getCenter(section).dy;
+        for (final control in [
+          find.text('Two styles'),
+          groupIcon(Icons.folder_outlined),
+          groupIcon(Icons.edit_outlined),
+          group,
+          groupIcon(Icons.expand_more),
+        ]) {
+          expect(tester.getCenter(control).dy, closeTo(centerY, 0.1));
+        }
+
+        final panelTitle = find.text('Precise Reference');
+        await toggle(panelTitle);
+        await toggle(panelTitle);
+        expect(first, findsNothing);
+        await toggle(groupIcon(Icons.expand_more));
+        expect(isOn(first), isTrue);
+        expect(isOn(second), isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets(
       'V5 exposes outfit preference and keeps fidelity across model switches',
       (tester) async {

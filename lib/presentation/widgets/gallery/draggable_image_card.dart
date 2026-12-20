@@ -145,7 +145,6 @@ class _DraggableImageCardState extends ConsumerState<DraggableImageCard> {
 
   @override
   Widget build(BuildContext context) {
-    final selection = CardSelectionScope.maybeOf(context);
     final previewBytes = widget.previewBytes;
     final ImageProvider? preview = previewBytes != null
         ? MemoryImage(previewBytes)
@@ -156,17 +155,20 @@ class _DraggableImageCardState extends ConsumerState<DraggableImageCard> {
       enabled: widget.enabled,
       dragOpacity: widget.dragOpacity,
       resource: () => _resource(widget.record.path, current: true),
-      snapshot: (source) => [
-        for (final id
-            in selection == null
-                ? [source.id]
-                : CardSelection.targets(
-                    selection.selection,
-                    source.id,
-                    selection.orderedIds,
-                  ))
-          if (id == source.id) source else _resource(id),
-      ],
+      snapshot: (source) {
+        final selection = mounted ? CardSelectionScope.readOf(context) : null;
+        return [
+          for (final id
+              in selection == null
+                  ? [source.id]
+                  : CardSelection.targets(
+                      selection.selection,
+                      source.id,
+                      selection.orderedIds,
+                    ))
+            if (id == source.id) source else _resource(id),
+        ];
+      },
       feedbackBuilder: (context, child) => _buildGalleryDragFeedback(
         context: context,
         ref: ref,

@@ -113,10 +113,12 @@ class _HeatmapChartState extends State<HeatmapChart>
       l10n.statistics_sunday,
     ];
 
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        return Column(
+    // 使用单层 FadeTransition 承载入场动画，避免每帧重建 364 个格子并触发
+    // 364 个并发 AnimatedContainer 隐式动画控制器。
+    return FadeTransition(
+      opacity: _animation,
+      child: RepaintBoundary(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Heatmap grid with day labels on left
@@ -161,7 +163,6 @@ class _HeatmapChartState extends State<HeatmapChart>
                                 dayIndex < widget.data[weekIndex].length
                                 ? widget.data[weekIndex][dayIndex]
                                 : 0.0;
-                            final animatedValue = value * _animation.value;
                             final isHovered =
                                 _hoveredWeek == weekIndex &&
                                 _hoveredDay == dayIndex;
@@ -224,7 +225,7 @@ class _HeatmapChartState extends State<HeatmapChart>
                                         decoration: BoxDecoration(
                                           color: value > 0
                                               ? ChartColors.getHeatmapColor(
-                                                  animatedValue,
+                                                  value,
                                                 )
                                               : colorScheme
                                                     .surfaceContainerHighest
@@ -261,8 +262,8 @@ class _HeatmapChartState extends State<HeatmapChart>
             const SizedBox(height: 16),
             _buildLegend(theme, colorScheme, l10n),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 

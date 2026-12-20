@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/utils/prompt_edit_document.dart';
@@ -17,6 +19,9 @@ class PromptGroupSummary extends StatelessWidget {
   });
 
   static const int maxLines = 2;
+  static const int _fitCacheLimit = 512;
+  static final LinkedHashMap<Object, int> _fitCache =
+      LinkedHashMap<Object, int>();
 
   final String text;
   final TextStyle style;
@@ -47,14 +52,40 @@ class PromptGroupSummary extends StatelessWidget {
           colors: colors,
           roleAt: roleAt,
         );
-        final shown = fitShownCount(
-          itemCount: items.length,
-          build: build,
-          maxWidth: constraints.maxWidth,
-          textScaler: textScaler,
-          textDirection: direction,
-          lineLimit: lineLimit,
+        final widthKey = constraints.maxWidth.isFinite
+            ? (constraints.maxWidth * 2).round()
+            : -1;
+        final roleKey = _roleSignature(items, roleAt);
+        final cacheKey = (
+          text,
+          widthKey,
+          textScaler,
+          style.fontSize,
+          style.fontWeight,
+          style.fontFamily,
+          style.letterSpacing,
+          style.height,
+          direction,
+          lineLimit,
+          roleKey,
         );
+        var shown = _fitCache.remove(cacheKey);
+        if (shown != null) {
+          _fitCache[cacheKey] = shown;
+        } else {
+          shown = fitShownCount(
+            itemCount: items.length,
+            build: build,
+            maxWidth: constraints.maxWidth,
+            textScaler: textScaler,
+            textDirection: direction,
+            lineLimit: lineLimit,
+          );
+          if (_fitCache.length >= _fitCacheLimit) {
+            _fitCache.remove(_fitCache.keys.first);
+          }
+          _fitCache[cacheKey] = shown;
+        }
         return Text.rich(
           build(shown),
           maxLines: lineLimit,
@@ -62,6 +93,23 @@ class PromptGroupSummary extends StatelessWidget {
         );
       },
     );
+  }
+
+  static int? _roleSignature(
+    List<PromptEditSpan> items,
+    PromptExclusionRole? Function(int offset)? roleAt,
+  ) {
+    if (roleAt == null) return null;
+    var hash = 0;
+    for (final item in items) {
+      final start = item.contentStart;
+      if (start == null) continue;
+      final role = roleAt(start);
+      if (role != null) {
+        hash = Object.hash(hash, start, role);
+      }
+    }
+    return hash;
   }
 
   /// The largest number of leading items whose preview, including the `+N`

@@ -421,10 +421,14 @@ class _SeedSectionState extends ConsumerState<SeedSection> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final seed = ref.watch(generationParamsNotifierProvider).seed;
-    final locked = ref
-        .read(generationParamsNotifierProvider.notifier)
-        .isSeedLocked;
+    final paramsNotifier = ref.read(generationParamsNotifierProvider.notifier);
+    final seedState = ref.watch(
+      generationParamsNotifierProvider.select(
+        (p) => (seed: p.seed, locked: paramsNotifier.isSeedLocked),
+      ),
+    );
+    final seed = seedState.seed;
+    final locked = seedState.locked;
 
     _syncSeedController(seed);
 

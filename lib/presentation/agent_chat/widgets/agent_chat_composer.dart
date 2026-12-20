@@ -43,6 +43,8 @@ class _AgentChatComposerState extends State<AgentChatComposer> {
   int _slashHighlight = 0;
   String? _observedSlashQuery;
   String? _dismissedSlashQuery;
+  bool _observedHasTextDraft = false;
+  bool _observedDraftNeedsRoom = false;
 
   AgentChatPanelViewData get viewData => widget.viewData;
   AgentChatPanelCommands get commands => widget.commands;
@@ -51,7 +53,8 @@ class _AgentChatComposerState extends State<AgentChatComposer> {
   @override
   void initState() {
     super.initState();
-    controller.inputController.addListener(_handleSlashQueryChanged);
+    _syncObservedComposerFlags();
+    controller.inputController.addListener(_handleComposerInputChanged);
   }
 
   @override
@@ -59,27 +62,44 @@ class _AgentChatComposerState extends State<AgentChatComposer> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
       oldWidget.controller.inputController.removeListener(
-        _handleSlashQueryChanged,
+        _handleComposerInputChanged,
       );
-      controller.inputController.addListener(_handleSlashQueryChanged);
+      _syncObservedComposerFlags();
+      controller.inputController.addListener(_handleComposerInputChanged);
     }
   }
 
   @override
   void dispose() {
-    controller.inputController.removeListener(_handleSlashQueryChanged);
+    controller.inputController.removeListener(_handleComposerInputChanged);
     super.dispose();
   }
 
-  /// 只负责请求重建，派生状态一律在 build 里同步。
+  void _syncObservedComposerFlags() {
+    final text = controller.inputController.text;
+    _observedHasTextDraft = text.trim().isNotEmpty;
+    _observedDraftNeedsRoom = text.contains('\n') || text.length > 80;
+  }
+
+  /// 只负责在输入跨越 UI 边界时请求局部重建，派生状态一律在 build 里同步。
   ///
-  /// 纯文本改动会经由草稿状态让面板重建，但只移动光标不会——而光标进出片段
-  /// 决定菜单开合，所以这里补一次。面板 build 期间的 syncComposerText 也会
-  /// 触发本回调，那时本帧重建已在进行，再标脏就是构建期 setState。
-  void _handleSlashQueryChanged() {
+  /// 面板不再因纯文本草稿改动而整树重建，所以这里除了斜杠菜单片段变化外，
+  /// 还监听「有无文本草稿」（影响发送按钮）和「是否需要展开按钮」两项布尔边界，
+  /// 常规连续打字期间两者均不变，保持零重建。
+  void _handleComposerInputChanged() {
     if (!mounted) return;
-    final query = parseSlashQuery(controller.inputController.value)?.query;
-    if (query == _observedSlashQuery) return;
+    final value = controller.inputController.value;
+    final query = parseSlashQuery(value)?.query;
+    final text = value.text;
+    final hasTextDraft = text.trim().isNotEmpty;
+    final draftNeedsRoom = text.contains('\n') || text.length > 80;
+    if (query == _observedSlashQuery &&
+        hasTextDraft == _observedHasTextDraft &&
+        draftNeedsRoom == _observedDraftNeedsRoom) {
+      return;
+    }
+    _observedHasTextDraft = hasTextDraft;
+    _observedDraftNeedsRoom = draftNeedsRoom;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       return;
@@ -137,6 +157,7 @@ class _AgentChatComposerState extends State<AgentChatComposer> {
         : null;
     // 片段变化才重排：光标在片段内平移不该重置选中项，也不该撤销 Esc 之外的
     // 关闭状态。
+    _syncObservedComposerFlags();
     if (slashQuery?.query != _observedSlashQuery) {
       _observedSlashQuery = slashQuery?.query;
       _dismissedSlashQuery = null;

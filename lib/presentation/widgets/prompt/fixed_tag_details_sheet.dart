@@ -132,8 +132,10 @@ class FixedTagDetailsBody extends ConsumerWidget {
           onChanged: (weight) => commands.setWeight(entry, weight),
         ),
         _PositionRow(
-          entry: entry,
-          onChanged: () => commands.togglePosition(entry),
+          position: state.effectivePositionOf(entry),
+          onChanged: state.isStyleEntry(entry)
+              ? null
+              : () => commands.togglePosition(entry),
         ),
         const SizedBox(height: 8),
         _LinksRow(
@@ -441,13 +443,14 @@ class _WeightRow extends StatelessWidget {
 }
 
 class _PositionRow extends StatelessWidget {
-  const _PositionRow({required this.entry, required this.onChanged});
+  const _PositionRow({required this.position, this.onChanged});
 
-  final FixedTagEntry entry;
-  final VoidCallback onChanged;
+  final FixedTagPosition position;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final changePosition = onChanged;
     return _SettingRow(
       label: context.l10n.fixedTags_position,
       child: HorizontalSegmentedControl(
@@ -464,10 +467,12 @@ class _PositionRow extends StatelessWidget {
               label: Text(context.l10n.fixedTags_suffix),
             ),
           ],
-          selected: {entry.position},
-          onSelectionChanged: (selection) {
-            if (selection.first != entry.position) onChanged();
-          },
+          selected: {position},
+          onSelectionChanged: changePosition == null
+              ? null
+              : (selection) {
+                  if (selection.first != position) changePosition();
+                },
         ),
       ),
     );

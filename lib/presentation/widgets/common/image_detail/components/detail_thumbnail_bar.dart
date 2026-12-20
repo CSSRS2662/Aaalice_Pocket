@@ -88,8 +88,66 @@ class _ThumbnailItem extends StatefulWidget {
   State<_ThumbnailItem> createState() => _ThumbnailItemState();
 }
 
-class _ThumbnailItemState extends State<_ThumbnailItem> {
+class _ThumbnailItemState extends State<_ThumbnailItem>
+    with SingleTickerProviderStateMixin {
   bool _isHovered = false;
+  late ImageProvider<Object> _thumbnailProvider;
+  late final AnimationController _opacityController;
+
+  double get _targetOpacity => widget.isSelected
+      ? 1.0
+      : _isHovered
+      ? 0.85
+      : 0.5;
+
+  @override
+  void initState() {
+    super.initState();
+    _thumbnailProvider = _buildThumbnailProvider();
+    _opacityController = AnimationController(
+      vsync: this,
+      value: _targetOpacity,
+      duration: const Duration(milliseconds: 150),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ThumbnailItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.image.identifier != widget.image.identifier ||
+        oldWidget.image != widget.image) {
+      _thumbnailProvider = _buildThumbnailProvider();
+    }
+    if (oldWidget.isSelected != widget.isSelected) {
+      _syncOpacity();
+    }
+  }
+
+  @override
+  void dispose() {
+    _opacityController.dispose();
+    super.dispose();
+  }
+
+  void _syncOpacity() {
+    final target = _targetOpacity;
+    if ((_opacityController.value - target).abs() < 0.001) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _opacityController.value = target;
+    } else {
+      _opacityController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _setHovered(bool value) {
+    if (_isHovered == value) return;
+    setState(() => _isHovered = value);
+    _syncOpacity();
+  }
 
   ImageProvider<Object> _buildThumbnailProvider() {
     ImageProvider<Object> provider = widget.image.getImageProvider();
@@ -148,16 +206,9 @@ class _ThumbnailItemState extends State<_ThumbnailItem> {
           ]
         : null;
 
-    // 透明度
-    final opacity = widget.isSelected
-        ? 1.0
-        : _isHovered
-        ? 0.85
-        : 0.5;
-
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: widget.onTap,
@@ -180,12 +231,11 @@ class _ThumbnailItemState extends State<_ThumbnailItem> {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: AnimatedOpacity(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              opacity: opacity,
-              child: Image(image: _buildThumbnailProvider(), fit: BoxFit.cover),
+            // 直接经由 Image.opacity 调制 alpha，避免每个非选中缩略图分配 saveLayer。
+            child: Image(
+              image: _thumbnailProvider,
+              opacity: _opacityController,
+              fit: BoxFit.cover,
             ),
           ),
         ),

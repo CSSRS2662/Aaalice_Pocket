@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nai_launcher/core/utils/localization_extension.dart';
 
 import '../image_viewport_surface.dart';
+import '../zoomable_image_viewport.dart';
 import '../../../../core/platform/platform_capabilities.dart';
 import '../../../../core/services/native_share_service.dart';
 import '../../../../core/shortcuts/shortcuts.dart';
@@ -100,6 +101,9 @@ class ImageDetailViewer extends ConsumerStatefulWidget {
   /// Hero 标签前缀
   final String? heroTagPrefix;
 
+  /// 下滑关闭露出底层页面时通知路由切换透明状态（仅非 Windows 动态不透明路由使用）。
+  final ValueChanged<bool>? onSwipeRevealingChanged;
+
   const ImageDetailViewer({
     super.key,
     required this.images,
@@ -108,6 +112,7 @@ class ImageDetailViewer extends ConsumerStatefulWidget {
     this.showThumbnails = true,
     this.callbacks,
     this.heroTagPrefix,
+    this.onSwipeRevealingChanged,
   });
 
   /// 打开图像详情查看器
@@ -121,44 +126,44 @@ class ImageDetailViewer extends ConsumerStatefulWidget {
     String? heroTagPrefix,
   }) {
     final isWindows = PlatformCapabilities.current.isWindows;
-    final transitionDuration = isWindows
-        ? Duration.zero
-        : const Duration(milliseconds: 300);
-    final reverseTransitionDuration = isWindows
-        ? Duration.zero
-        : const Duration(milliseconds: 250);
+    if (isWindows) {
+      return Navigator.of(context).push(
+        PageRouteBuilder(
+          // Windows + 外部截图工具 + 焦点切换下，透明路由和快照过渡更容易触发
+          // Flutter 引擎原生崩溃；Windows 走纯黑不透明且无动画路径。
+          opaque: true,
+          barrierColor: ImageViewportSurface.background,
+          allowSnapshotting: false,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              ImageDetailViewer(
+                images: images,
+                initialIndex: initialIndex,
+                showMetadataPanel: showMetadataPanel,
+                showThumbnails: showThumbnails,
+                callbacks: callbacks,
+                heroTagPrefix: heroTagPrefix,
+              ),
+        ),
+      );
+    }
 
-    return Navigator.of(context).push(
-      PageRouteBuilder(
-        // Windows + 外部截图工具 + 焦点切换下，透明路由和快照过渡更容易触发
-        // Flutter 引擎原生崩溃；Windows 走纯黑不透明且无动画路径。
-        opaque: isWindows,
-        // 背景由查看器自己绘制，下滑关闭时才能淡出、露出下层页面。
-        barrierColor: isWindows
-            ? ImageViewportSurface.background
-            : Colors.transparent,
-        allowSnapshotting: !isWindows,
-        transitionDuration: transitionDuration,
-        reverseTransitionDuration: reverseTransitionDuration,
-        pageBuilder: (context, animation, secondaryAnimation) {
-          final viewer = ImageDetailViewer(
-            images: images,
-            initialIndex: initialIndex,
-            showMetadataPanel: showMetadataPanel,
-            showThumbnails: showThumbnails,
-            callbacks: callbacks,
-            heroTagPrefix: heroTagPrefix,
-          );
-          if (isWindows) {
-            return viewer;
-          }
-          return FadeTransition(
-            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-            child: viewer,
-          );
-        },
+    late final _DynamicOpaqueImageDetailRoute<void> route;
+    route = _DynamicOpaqueImageDetailRoute<void>(
+      transitionDuration: const Duration(milliseconds: 300),
+      reverseTransitionDuration: const Duration(milliseconds: 250),
+      builder: (context) => ImageDetailViewer(
+        images: images,
+        initialIndex: initialIndex,
+        showMetadataPanel: showMetadataPanel,
+        showThumbnails: showThumbnails,
+        callbacks: callbacks,
+        heroTagPrefix: heroTagPrefix,
+        onSwipeRevealingChanged: route.setSwipeRevealing,
       ),
     );
+    return Navigator.of(context).push(route);
   }
 
   /// 打开单图模式（无缩略图条）
@@ -199,8 +204,10 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
   // 鼠标下控制栏常驻；触屏单击图片切换显隐。
   bool _showControls = true;
   late final DetailSwipeDismissController _swipeDismiss;
+  late final _DismissBarOpacityAnimation _barOpacity;
+  bool _swipeRevealing = false;
   final _focusNode = FocusNode();
-  final Map<String, TransformationController> _transformationControllers = {};
+  final Map<String, ImageZoomController> _transformationControllers = {};
   bool _isClosing = false;
   DateTime? _lastCloseRequestedAt;
   late final ResizablePaneController _metadataPanelWidthController;
@@ -213,7 +220,8 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
     _swipeDismiss = DetailSwipeDismissController(
       vsync: this,
       onDismiss: () => _requestClose('swipe-down'),
-    );
+    )..addListener(_syncSwipeRouteOpacity);
+    _barOpacity = _DismissBarOpacityAnimation(_swipeDismiss);
     _thumbnailController = ScrollController();
     _metadataPanelWidthController = ResizablePaneController(
       initialWidth: _initialMetadataPanelWidth,
@@ -223,6 +231,13 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
       _scrollToThumbnail(_currentIndex, animate: false);
       _focusNode.requestFocus();
     });
+  }
+
+  void _syncSwipeRouteOpacity() {
+    final revealing = _swipeDismiss.progress > 0;
+    if (revealing == _swipeRevealing) return;
+    _swipeRevealing = revealing;
+    widget.onSwipeRevealingChanged?.call(revealing);
   }
 
   void _scrollToThumbnail(int index, {bool animate = true}) {
@@ -360,11 +375,11 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
   ImageDetailData get _currentImage => widget.images[_currentIndex];
 
   /// 获取当前图片的 TransformationController
-  TransformationController get _currentTransformController {
+  ImageZoomController get _currentTransformController {
     final identifier = _currentImage.identifier;
     return _transformationControllers.putIfAbsent(
       identifier,
-      TransformationController.new,
+      ImageZoomController.new,
     );
   }
 
@@ -594,8 +609,9 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
               child: child,
             ),
           ),
-          child: PageView.builder(
+          child: ZoomAwareImagePageView(
             controller: _pageController,
+            zoomController: _currentTransformController,
             itemCount: widget.images.length,
             onPageChanged: _onPageChanged,
             itemBuilder: (context, index) {
@@ -605,7 +621,7 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
                   ? '${widget.heroTagPrefix}_${data.identifier}'
                   : null;
               final transformationController = _transformationControllers
-                  .putIfAbsent(data.identifier, TransformationController.new);
+                  .putIfAbsent(data.identifier, ImageZoomController.new);
               return DetailImagePage(
                 key: ValueKey(data.identifier),
                 data: data,
@@ -629,7 +645,7 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
           child: _HideableBar(
             visible: _showControls,
             hiddenOffset: const Offset(0, -1),
-            dismiss: _swipeDismiss,
+            opacity: _barOpacity,
             child: DetailTopBar(
               currentIndex: _currentIndex,
               totalImages: widget.images.length,
@@ -678,7 +694,7 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
             child: _HideableBar(
               visible: _showControls,
               hiddenOffset: const Offset(0, 1),
-              dismiss: _swipeDismiss,
+              opacity: _barOpacity,
               child: _buildBottomBar(),
             ),
           ),
@@ -855,6 +871,7 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
 
   @override
   void dispose() {
+    _swipeDismiss.removeListener(_syncSwipeRouteOpacity);
     _swipeDismiss.dispose();
     _metadataPanelWidthController.dispose();
     for (final controller in _transformationControllers.values) {
@@ -865,6 +882,59 @@ class _ImageDetailViewerState extends ConsumerState<ImageDetailViewer>
     _thumbnailController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+}
+
+/// 静止查看、左右翻页和缩放期间保持路由不透明以消除底层画廊 2x 过绘；
+/// 仅在入场/退场淡入淡出和用户开始下拉关闭时动态切换透明，露出下层页面。
+class _DynamicOpaqueImageDetailRoute<T> extends PageRoute<T> {
+  _DynamicOpaqueImageDetailRoute({
+    required this.builder,
+    required this.transitionDuration,
+    required this.reverseTransitionDuration,
+  });
+
+  final WidgetBuilder builder;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  final Duration reverseTransitionDuration;
+
+  bool _swipeRevealing = false;
+
+  @override
+  bool get opaque => !_swipeRevealing;
+
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  void setSwipeRevealing(bool revealing) {
+    if (_swipeRevealing == revealing) return;
+    _swipeRevealing = revealing;
+    if (overlayEntries.isNotEmpty &&
+        animation?.status == AnimationStatus.completed) {
+      overlayEntries.first.opaque = opaque;
+    }
+  }
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+      child: builder(context),
+    );
   }
 }
 
@@ -906,16 +976,48 @@ class _SwipeDismissBackdrop extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, child) => ColoredBox(
-      color: ImageViewportSurface.background.withValues(
-        alpha: canFade ? 1 - controller.progress : 1,
+  Widget build(BuildContext context) {
+    if (!canFade) {
+      return ColoredBox(color: ImageViewportSurface.background, child: child);
+    }
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, child) => ColoredBox(
+        color: ImageViewportSurface.background.withValues(
+          alpha: 1 - controller.progress,
+        ),
+        child: child,
       ),
       child: child,
-    ),
-    child: child,
-  );
+    );
+  }
+}
+
+class _DismissBarOpacityAnimation extends Animation<double> {
+  _DismissBarOpacityAnimation(this._dismiss);
+
+  final DetailSwipeDismissController _dismiss;
+
+  @override
+  void addListener(VoidCallback listener) => _dismiss.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) =>
+      _dismiss.removeListener(listener);
+
+  @override
+  void addStatusListener(AnimationStatusListener listener) {}
+
+  @override
+  void removeStatusListener(AnimationStatusListener listener) {}
+
+  @override
+  AnimationStatus get status => _dismiss.progress <= 0
+      ? AnimationStatus.completed
+      : AnimationStatus.forward;
+
+  @override
+  double get value => (1 - _dismiss.progress * 4).clamp(0.0, 1.0);
 }
 
 /// A top or bottom bar that slides out when the controls are hidden and fades
@@ -924,13 +1026,13 @@ class _HideableBar extends StatelessWidget {
   const _HideableBar({
     required this.visible,
     required this.hiddenOffset,
-    required this.dismiss,
+    required this.opacity,
     required this.child,
   });
 
   final bool visible;
   final Offset hiddenOffset;
-  final DetailSwipeDismissController dismiss;
+  final Animation<double> opacity;
   final Widget child;
 
   @override
@@ -944,14 +1046,7 @@ class _HideableBar extends StatelessWidget {
         offset: visible ? Offset.zero : hiddenOffset,
         duration: duration,
         curve: Curves.easeOut,
-        child: ListenableBuilder(
-          listenable: dismiss,
-          builder: (context, child) => Opacity(
-            opacity: (1 - dismiss.progress * 4).clamp(0.0, 1.0),
-            child: child,
-          ),
-          child: child,
-        ),
+        child: FadeTransition(opacity: opacity, child: child),
       ),
     );
   }

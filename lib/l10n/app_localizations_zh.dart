@@ -8843,10 +8843,31 @@ class AppLocalizationsZh extends AppLocalizations {
   String get preciseRef_remove => '移除';
 
   @override
+  String get preciseRef_addGroup => '新建参考组';
+
+  @override
+  String get preciseRef_editGroup => '编辑参考组';
+
+  @override
+  String get preciseRef_groupName => '组名';
+
+  @override
+  String get preciseRef_groupMembers => '组内参考图';
+
+  @override
+  String get preciseRef_ungroup => '解散参考组';
+
+  @override
+  String get preciseRef_groupPartiallyEnabled => '部分参考图已启用';
+
+  @override
+  String get preciseRef_groupEmpty => '编辑参考组可添加图片。';
+
+  @override
   String get preciseRef_referenceType => '参考类型';
 
   @override
-  String get preciseRef_strength => '参考强度';
+  String get preciseRef_strength => '强度';
 
   @override
   String get preciseRef_fidelity => '保真度';
@@ -16264,6 +16285,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendToHome_chooseTarget => '选择加入的位置';
+
+  @override
+  String get common_scrollToTop => '回到顶部';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -25106,10 +25130,31 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get preciseRef_remove => '移除';
 
   @override
+  String get preciseRef_addGroup => '新增參考群組';
+
+  @override
+  String get preciseRef_editGroup => '編輯參考群組';
+
+  @override
+  String get preciseRef_groupName => '群組名稱';
+
+  @override
+  String get preciseRef_groupMembers => '群組內的參考圖';
+
+  @override
+  String get preciseRef_ungroup => '取消群組';
+
+  @override
+  String get preciseRef_groupPartiallyEnabled => '部分參考圖已啟用';
+
+  @override
+  String get preciseRef_groupEmpty => '編輯群組即可加入圖片。';
+
+  @override
   String get preciseRef_referenceType => '參考型別';
 
   @override
-  String get preciseRef_strength => '參考強度';
+  String get preciseRef_strength => '強度';
 
   @override
   String get preciseRef_fidelity => '保真度';
@@ -32531,4 +32576,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get sendToHome_chooseTarget => '選擇加入的位置';
+
+  @override
+  String get common_scrollToTop => '回到頂部';
 }

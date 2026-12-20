@@ -519,6 +519,11 @@ void main() {
     test('emoticons keep their colons and brackets', () {
       for (final tag in [
         ':3',
+        ':}',
+        '<3',
+        '<3_eye',
+        '</3',
+        '><',
         '>_<',
         ':<',
         ';)',
@@ -598,6 +603,8 @@ void main() {
       expect(at('1girl, <my').kind, CompletionQueryKind.libraryAlias);
       expect(at('1.2::<my').kind, CompletionQueryKind.libraryAlias);
       expect(at('<random:cats,do').kind, CompletionQueryKind.libraryAlias);
+      expect(at('<3d').kind, CompletionQueryKind.libraryAlias);
+      expect(at('<3_eye>', 6).kind, CompletionQueryKind.libraryAlias);
       // A separator ends whatever the bracket began.
       expect(at('<3, smile').kind, CompletionQueryKind.tag);
       expect(at('<3, smile').token, 'smile');

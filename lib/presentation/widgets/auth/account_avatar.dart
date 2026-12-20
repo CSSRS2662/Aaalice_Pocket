@@ -53,11 +53,17 @@ class AccountAvatar extends StatelessWidget {
       return _buildDefaultAvatar(theme);
     }
 
+    final cacheExtent =
+        (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512);
     final cachedBytes = AvatarImageCache.instance.get(avatarPath);
     if (cachedBytes != null) {
       return CircleAvatar(
         radius: size / 2,
-        backgroundImage: MemoryImage(cachedBytes),
+        backgroundImage: ResizeImage(
+          MemoryImage(cachedBytes),
+          width: cacheExtent,
+          policy: ResizeImagePolicy.fit,
+        ),
       );
     }
 
@@ -68,7 +74,11 @@ class AccountAvatar extends StatelessWidget {
         if (bytes != null) {
           return CircleAvatar(
             radius: size / 2,
-            backgroundImage: MemoryImage(bytes),
+            backgroundImage: ResizeImage(
+              MemoryImage(bytes),
+              width: cacheExtent,
+              policy: ResizeImagePolicy.fit,
+            ),
           );
         }
         return _buildDefaultAvatar(theme);
@@ -164,9 +174,11 @@ class AccountAvatarSmall extends StatelessWidget {
       return _buildDefaultAvatar(theme, isSelected);
     }
 
+    final cacheExtent =
+        (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512);
     final cachedBytes = AvatarImageCache.instance.get(avatarPath);
     if (cachedBytes != null) {
-      return _buildImageAvatar(theme, cachedBytes);
+      return _buildImageAvatar(theme, cachedBytes, cacheExtent);
     }
 
     return FutureBuilder<Uint8List?>(
@@ -175,12 +187,12 @@ class AccountAvatarSmall extends StatelessWidget {
         final bytes = snapshot.data;
         return bytes == null
             ? _buildDefaultAvatar(theme, isSelected)
-            : _buildImageAvatar(theme, bytes);
+            : _buildImageAvatar(theme, bytes, cacheExtent);
       },
     );
   }
 
-  Widget _buildImageAvatar(ThemeData theme, Uint8List bytes) {
+  Widget _buildImageAvatar(ThemeData theme, Uint8List bytes, int cacheExtent) {
     return Container(
       decoration: isSelected
           ? BoxDecoration(
@@ -190,7 +202,11 @@ class AccountAvatarSmall extends StatelessWidget {
           : null,
       child: CircleAvatar(
         radius: size / 2,
-        backgroundImage: MemoryImage(bytes),
+        backgroundImage: ResizeImage(
+          MemoryImage(bytes),
+          width: cacheExtent,
+          policy: ResizeImagePolicy.fit,
+        ),
       ),
     );
   }

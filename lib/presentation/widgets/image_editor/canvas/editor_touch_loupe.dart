@@ -123,29 +123,31 @@ class _EditorTouchLoupeState extends State<EditorTouchLoupe> {
       children: [
         Positioned.fromRect(
           rect: placed.rect,
-          child: RawMagnifier(
-            key: const ValueKey('editor-touch-loupe'),
-            size: Size.square(diameter),
-            focalPointOffset: finger - placed.rect.center,
-            magnificationScale: scale,
-            clipBehavior: Clip.hardEdge,
-            decoration: const MagnifierDecoration(
-              shape: CircleBorder(
-                side: BorderSide(color: Colors.white, width: 2),
-              ),
-              shadows: [
-                BoxShadow(
-                  color: Color(0x59000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
+          child: RepaintBoundary(
+            child: RawMagnifier(
+              key: const ValueKey('editor-touch-loupe'),
+              size: Size.square(diameter),
+              focalPointOffset: finger - placed.rect.center,
+              magnificationScale: scale,
+              clipBehavior: Clip.hardEdge,
+              decoration: const MagnifierDecoration(
+                shape: CircleBorder(
+                  side: BorderSide(color: Colors.white, width: 2),
                 ),
-              ],
+                shadows: [
+                  BoxShadow(
+                    color: Color(0x59000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              // Paint tools bring their own ring and centre dot; outlines
+              // get a crosshair to aim with.
+              child: paints
+                  ? null
+                  : const CustomPaint(painter: _LoupeCrosshairPainter()),
             ),
-            // Paint tools bring their own ring and centre dot; outlines
-            // get a crosshair to aim with.
-            child: paints
-                ? null
-                : const CustomPaint(painter: _LoupeCrosshairPainter()),
           ),
         ),
       ],
@@ -156,15 +158,21 @@ class _EditorTouchLoupeState extends State<EditorTouchLoupe> {
 class _LoupeCrosshairPainter extends CustomPainter {
   const _LoupeCrosshairPainter();
 
+  static final Paint _outerPaint = Paint()
+    ..color = Colors.white
+    ..strokeWidth = 3.0
+    ..strokeCap = StrokeCap.round;
+
+  static final Paint _innerPaint = Paint()
+    ..color = Colors.black
+    ..strokeWidth = 1.0
+    ..strokeCap = StrokeCap.round;
+
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     const arm = 7.0;
-    for (final (color, width) in [(Colors.white, 3.0), (Colors.black, 1.0)]) {
-      final paint = Paint()
-        ..color = color
-        ..strokeWidth = width
-        ..strokeCap = StrokeCap.round;
+    for (final paint in [_outerPaint, _innerPaint]) {
       canvas
         ..drawLine(
           center - const Offset(arm, 0),

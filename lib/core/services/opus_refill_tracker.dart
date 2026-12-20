@@ -3,7 +3,7 @@ import 'opus_usage_estimator.dart';
 
 class OpusRefillTracker {
   static const _window = Duration(minutes: 5);
-  static const _maxGap = Duration(minutes: 2);
+  static const _maxGap = Duration(minutes: 3);
   static const _rateLifetime = Duration(hours: 24);
   // Official Opus rates are around 11–14 points per day. Leave room for
   // account variation and rounded readings while rejecting credits and jumps.

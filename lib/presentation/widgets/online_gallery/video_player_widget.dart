@@ -24,7 +24,8 @@ class VideoPlayerWidget extends StatefulWidget {
   State<VideoPlayerWidget> createState() => _VideoPlayerWidgetState();
 }
 
-class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
+class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
+    with WidgetsBindingObserver {
   static int _activeVideoPlayers = 0;
 
   VideoPlayerController? _controller;
@@ -34,11 +35,19 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   bool _showControls = true;
   bool _registeredActivePlayer = false;
   bool _branchVisible = true;
-  bool _resumeWhenVisible = true;
+  bool _appForeground = true;
+  bool _wasEffectivelyActive = true;
+  bool _resumeWhenActive = true;
+
+  bool get _isEffectivelyActive => _branchVisible && _appForeground;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _appForeground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _wasEffectivelyActive = _isEffectivelyActive;
     _initializePlayer();
   }
 
@@ -48,27 +57,47 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     final visible = AppBranchVisibility.of(context);
     if (_branchVisible == visible) return;
     _branchVisible = visible;
+    _syncPlaybackForVisibility();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (_appForeground == foreground) return;
+    _appForeground = foreground;
+    _syncPlaybackForVisibility();
+  }
+
+  void _syncPlaybackForVisibility() {
+    final active = _isEffectivelyActive;
+    if (active == _wasEffectivelyActive) return;
+    _wasEffectivelyActive = active;
     final controller = _controller;
     if (controller == null || !_isInitialized) return;
-    if (!visible) {
-      _resumeWhenVisible = controller.value.isPlaying;
+    if (!active) {
+      _resumeWhenActive = controller.value.isPlaying;
       controller.pause();
-    } else if (_resumeWhenVisible) {
+    } else if (_resumeWhenActive) {
       controller.play();
     }
   }
 
   Future<void> _initializePlayer() async {
     try {
-      _controller = VideoPlayerController.networkUrl(
+      final controller = VideoPlayerController.networkUrl(
         Uri.parse(widget.videoUrl),
         httpHeaders: onlineGalleryImageHeadersForUrl(widget.videoUrl),
       );
+      _controller = controller;
 
-      await _controller!.initialize();
-      _controller!.setLooping(true);
-      if (_branchVisible) {
-        _controller!.play();
+      await controller.initialize();
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      controller.setLooping(true);
+      if (_isEffectivelyActive) {
+        controller.play();
       }
 
       _registeredActivePlayer = true;
@@ -80,11 +109,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         'OnlineGalleryVideo',
       );
 
-      if (mounted) {
-        setState(() {
-          _isInitialized = true;
-        });
-      }
+      setState(() {
+        _isInitialized = true;
+      });
     } catch (e, stackTrace) {
       AppLogger.e(
         'Online gallery video player initialization failed: '
@@ -105,6 +132,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_registeredActivePlayer) {
       if (_activeVideoPlayers > 0) {
         _activeVideoPlayers--;

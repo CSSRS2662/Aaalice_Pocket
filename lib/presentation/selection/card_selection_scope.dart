@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,8 +6,10 @@ import '../../core/utils/keyboard_modifier_utils.dart';
 import '../widgets/common/image_hover_preview_controller.dart';
 import 'card_selection.dart';
 
+enum CardSelectionAspect { isActive }
+
 /// Each page supplies its own state owner and currently presented ordering.
-class CardSelectionScope extends InheritedWidget {
+class CardSelectionScope extends InheritedModel<CardSelectionAspect> {
   const CardSelectionScope({
     super.key,
     required this.selection,
@@ -19,11 +22,24 @@ class CardSelectionScope extends InheritedWidget {
   final CardSelectionCommands commands;
   final List<String> orderedIds;
 
+  /// 订阅完整多选作用域变化（仅在需要响应 `selectedIds` / `orderedIds` 变化时使用）。
   static CardSelectionScope? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<CardSelectionScope>();
+      InheritedModel.inheritFrom<CardSelectionScope>(context);
+
+  /// 仅订阅多选模式是否激活，避免每次勾选单个卡片触发所有未变更卡片重建。
+  static bool isActiveOf(BuildContext context) =>
+      InheritedModel.inheritFrom<CardSelectionScope>(
+        context,
+        aspect: CardSelectionAspect.isActive,
+      )?.selection.isActive ??
+      false;
+
+  /// 非订阅读取，供点击、快捷键与拖拽快照等事件回调按需读取。
+  static CardSelectionScope? readOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CardSelectionScope>();
 
   static bool handleTap(BuildContext context, String id) {
-    final scope = maybeOf(context);
+    final scope = readOf(context);
     if (scope == null || !scope.orderedIds.contains(id)) return false;
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isShiftPressed) {
@@ -42,7 +58,20 @@ class CardSelectionScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(CardSelectionScope oldWidget) =>
-      selection != oldWidget.selection || orderedIds != oldWidget.orderedIds;
+      selection != oldWidget.selection ||
+      !listEquals(orderedIds, oldWidget.orderedIds);
+
+  @override
+  bool updateShouldNotifyDependent(
+    CardSelectionScope oldWidget,
+    Set<CardSelectionAspect> dependencies,
+  ) {
+    if (dependencies.contains(CardSelectionAspect.isActive) &&
+        selection.isActive != oldWidget.selection.isActive) {
+      return true;
+    }
+    return false;
+  }
 }
 
 class CardSelectionShortcuts extends StatelessWidget {
@@ -61,7 +90,7 @@ class CardSelectionShortcuts extends StatelessWidget {
               null) {
         return KeyEventResult.ignored;
       }
-      final scope = CardSelectionScope.maybeOf(context);
+      final scope = CardSelectionScope.readOf(context);
       if (scope == null) return KeyEventResult.ignored;
       final keyboard = HardwareKeyboard.instance;
       if (event.logicalKey == LogicalKeyboardKey.keyA &&

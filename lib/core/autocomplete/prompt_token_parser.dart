@@ -528,7 +528,8 @@ class PromptTokenParser {
   /// Tags hold brackets of their own (`tippy_(gochiusa)`, `(o)_(o)`). A
   /// bracket is syntax only when its partner is not inside the tag: the pair
   /// wraps the whole segment, or the partner sits in another segment of a
-  /// group. A `)` after `:` or `;` is an emoticon's mouth (`;)`, `>:)`).
+  /// group. An unmatched closing bracket can be part of an emoticon such as
+  /// `;)` or `:}`.
   static ({int start, int end}) _tagBounds(String raw) {
     final partner = List<int>.filled(raw.length, -1);
     final open = <int>[];
@@ -568,7 +569,7 @@ class PromptTokenParser {
       while (end > start) {
         final unit = raw.codeUnitAt(end - 1);
         final mouth =
-            unit == 0x29 &&
+            (unit == 0x29 || unit == 0x7d) &&
             partner[end - 1] < 0 &&
             end - 2 >= start &&
             (raw.codeUnitAt(end - 2) == 0x3a ||

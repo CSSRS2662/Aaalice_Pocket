@@ -67,6 +67,9 @@ class FixedTagEntry with _$FixedTagEntry {
     /// 排序顺序
     @Default(0) int sortOrder,
 
+    /// Order in which the entry was enabled, separate from library order.
+    @JsonKey(includeIfNull: false) int? activationOrder,
+
     /// 创建时间
     required DateTime createdAt,
 
@@ -224,16 +227,16 @@ class FixedTagEntry with _$FixedTagEntry {
   }
 }
 
-String _applyEnabledEntries(
+String composeFixedTagPrompt(
   String userPrompt, {
-  required List<FixedTagEntry> prefixes,
-  required List<FixedTagEntry> suffixes,
+  required Iterable<FixedTagEntry> prefixes,
+  required Iterable<FixedTagEntry> suffixes,
 }) {
   final parts =
       <String>[
-            ...prefixes.sortedByOrder().map((entry) => entry.weightedContent),
+            ...prefixes.map((entry) => entry.weightedContent),
             userPrompt,
-            ...suffixes.sortedByOrder().map((entry) => entry.weightedContent),
+            ...suffixes.map((entry) => entry.weightedContent),
           ]
           .map(PromptEditDocument.effectiveText)
           .where((part) => part.trim().isNotEmpty);
@@ -331,17 +334,17 @@ extension FixedTagEntryListExtension on List<FixedTagEntry> {
   }
 
   /// 将所有启用的正向固定词按位置和顺序应用到提示词。
-  String applyToPrompt(String userPrompt) => _applyEnabledEntries(
+  String applyToPrompt(String userPrompt) => composeFixedTagPrompt(
     userPrompt,
-    prefixes: enabledPrefixes,
-    suffixes: enabledSuffixes,
+    prefixes: enabledPrefixes.sortedByOrder(),
+    suffixes: enabledSuffixes.sortedByOrder(),
   );
 
   /// 将所有启用的负向固定词按位置和顺序应用到负向提示词。
-  String applyToNegativePrompt(String userPrompt) => _applyEnabledEntries(
+  String applyToNegativePrompt(String userPrompt) => composeFixedTagPrompt(
     userPrompt,
-    prefixes: negativeEnabledPrefixes,
-    suffixes: negativeEnabledSuffixes,
+    prefixes: negativeEnabledPrefixes.sortedByOrder(),
+    suffixes: negativeEnabledSuffixes.sortedByOrder(),
   );
 
   /// 更新排序顺序

@@ -162,9 +162,11 @@ class GenerationResultLifecycleService {
     var failures = 0;
     for (final image in images) {
       try {
-        final hasMetadata = ImageSaveUtils.hasEmbeddedNovelAiMetadata(
-          image.bytes,
-        );
+        final hasMetadata =
+            await ImageSaveUtils.hasEmbeddedNovelAiMetadataAsync(
+              image.bytes,
+              expectedMetadata: image.metadata,
+            );
         var actualSeed = params.seed;
         if (actualSeed < 0 || hasMetadata) {
           final metadata = await ImageMetadataService().getMetadataFromBytes(
@@ -178,6 +180,7 @@ class GenerationResultLifecycleService {
         final bytes = await ImageSaveUtils.resultBytesForSave(
           imageBytes: image.bytes,
           preserveOriginalBytes: image.preserveOriginalBytesOnSave,
+          hasNovelAiMetadata: hasMetadata,
           fixedTagUsageSnapshot:
               image.fixedTagUsageSnapshot ?? snapshot.fixedTagUsageSnapshot,
           rebuild: () => ImageSaveUtils.rebuildImageBytesWithMetadata(

@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../../image_viewport_surface.dart';
+import '../../zoomable_image_viewport.dart';
 import '../../../../../core/utils/localization_extension.dart';
 import '../image_detail_data.dart';
 
@@ -13,8 +13,7 @@ class DetailImagePage extends StatefulWidget {
   final ImageDetailData data;
   final String? heroTag;
 
-  /// 外部传入的 TransformationController，用于快捷键控制缩放
-  final TransformationController? transformationController;
+  final ImageZoomController transformationController;
 
   /// 手指单击（鼠标点击不触发），用于切换控制栏。
   final VoidCallback? onTouchTap;
@@ -27,7 +26,7 @@ class DetailImagePage extends StatefulWidget {
     super.key,
     required this.data,
     this.heroTag,
-    this.transformationController,
+    required this.transformationController,
     this.onTouchTap,
     this.onDismissDragUpdate,
     this.onDismissDragEnd,
@@ -39,96 +38,44 @@ class DetailImagePage extends StatefulWidget {
 
 class _DetailImagePageState extends State<DetailImagePage>
     with SingleTickerProviderStateMixin {
-  TransformationController get _transformController =>
-      widget.transformationController ?? _internalTransformController;
-  late TransformationController _internalTransformController;
-  late AnimationController _animationController;
-  Animation<Matrix4>? _animation;
-  Matrix4? _animationEnd;
-  bool _disableAnimations = false;
-  TapDownDetails? _doubleTapDetails;
-
   // 单指、触屏、未放大时开始的拖动才可能是下滑关闭；竖向为主才真正接管。
   bool _dismissCandidate = false;
   bool _dismissing = false;
 
-  /// 加载状态
-  bool _isLoading = true;
-
-  static const double _minScale = 0.5;
-  static const double _maxScale = 4.0;
-  static const double _doubleTapScale = 2.5;
+  late ImageProvider<Object> _imageProvider;
+  late final AnimationController _fadeController;
+  late final Animation<double> _fadeAnimation;
+  bool _revealed = false;
 
   @override
   void initState() {
     super.initState();
-    _internalTransformController = TransformationController();
-    _animationController = AnimationController(
+    _imageProvider = widget.data.getImageProvider();
+    _fadeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 300),
     );
-    _animationController.addListener(() {
-      if (_animation != null) {
-        _transformController.value = _animation!.value;
-      }
-    });
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    );
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (_disableAnimations == disableAnimations) return;
-    _disableAnimations = disableAnimations;
-    if (disableAnimations && _animationController.isAnimating) {
-      _animationController.stop();
-      final endMatrix = _animationEnd;
-      if (endMatrix != null) _transformController.value = endMatrix;
+  void didUpdateWidget(covariant DetailImagePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data.identifier != widget.data.identifier ||
+        oldWidget.data != widget.data) {
+      _imageProvider = widget.data.getImageProvider();
+      _revealed = false;
+      _fadeController.value = 0;
     }
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
-    _internalTransformController.dispose();
+    _fadeController.dispose();
     super.dispose();
-  }
-
-  void _handleDoubleTapDown(TapDownDetails details) {
-    _doubleTapDetails = details;
-  }
-
-  void _handleDoubleTap() {
-    final position = _doubleTapDetails?.localPosition;
-    if (position == null) return;
-
-    final currentScale = _transformController.value.getMaxScaleOnAxis();
-
-    Matrix4 endMatrix;
-    if (currentScale > 1.0) {
-      endMatrix = Matrix4.identity();
-    } else {
-      final x = -position.dx * (_doubleTapScale - 1);
-      final y = -position.dy * (_doubleTapScale - 1);
-      endMatrix = Matrix4.identity()
-        ..translateByDouble(x, y, 0, 1)
-        ..scaleByDouble(_doubleTapScale, _doubleTapScale, _doubleTapScale, 1);
-    }
-
-    _animationEnd = endMatrix;
-    if (_disableAnimations) {
-      _animationController.stop();
-      _animation = null;
-      _transformController.value = endMatrix;
-      return;
-    }
-
-    _animation = Matrix4Tween(begin: _transformController.value, end: endMatrix)
-        .animate(
-          CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
-        );
-
-    _animationController.forward(from: 0);
   }
 
   void _handleInteractionStart(ScaleStartDetails details) {
@@ -138,7 +85,7 @@ class _DetailImagePageState extends State<DetailImagePage>
         details.pointerCount == 1 &&
         (details.kind == PointerDeviceKind.touch ||
             details.kind == PointerDeviceKind.stylus) &&
-        _transformController.value.getMaxScaleOnAxis() <= 1.01;
+        !widget.transformationController.zoomed.value;
   }
 
   void _handleInteractionUpdate(ScaleUpdateDetails details) {
@@ -177,78 +124,60 @@ class _DetailImagePageState extends State<DetailImagePage>
 
   /// 构建加载指示器
   Widget _buildLoadingIndicator(BuildContext context) {
-    return Container(
-      color: ImageViewportSurface.background,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                value: MediaQuery.disableAnimationsOf(context) ? 0.72 : null,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  Colors.white.withValues(alpha: 0.6),
-                ),
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 32,
+            height: 32,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              value: MediaQuery.disableAnimationsOf(context) ? 0.72 : null,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                Colors.white.withValues(alpha: 0.6),
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              context.l10n.detail_loadingImage,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.6),
-                fontSize: 14,
-              ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            context.l10n.detail_loadingImage,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.6),
+              fontSize: 14,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
-  }
-
-  /// 标记加载完成
-  void _markLoadingComplete() {
-    if (_isLoading && mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() => _isLoading = false);
-        }
-      });
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     Widget imageWidget = Image(
-      image: widget.data.getImageProvider(),
+      image: _imageProvider,
+      opacity: _fadeAnimation,
       fit: BoxFit.contain,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        // 同步加载完成（缓存命中）
         if (wasSynchronouslyLoaded) {
-          _markLoadingComplete();
+          _revealed = true;
+          _fadeController.value = 1.0;
           return child;
         }
-
-        // 异步加载完成
-        if (frame != null) {
-          _markLoadingComplete();
+        if (frame == null) {
+          return _buildLoadingIndicator(context);
         }
-
-        // 渐进式淡入动画
-        return AnimatedOpacity(
-          opacity: frame == null ? 0 : 1,
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-          child: child,
-        );
+        if (!_revealed) {
+          _revealed = true;
+          if (MediaQuery.disableAnimationsOf(context)) {
+            _fadeController.value = 1.0;
+          } else {
+            _fadeController.forward(from: 0.0);
+          }
+        }
+        return child;
       },
       errorBuilder: (context, error, stackTrace) {
-        // 加载失败也要隐藏加载指示器
-        _markLoadingComplete();
         return Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -269,27 +198,15 @@ class _DetailImagePageState extends State<DetailImagePage>
       imageWidget = Hero(tag: widget.heroTag!, child: imageWidget);
     }
 
-    return Stack(
-      children: [
-        // 主图像区域
-        GestureDetector(
-          onTapUp: widget.onTouchTap == null ? null : _handleTapUp,
-          onDoubleTapDown: _handleDoubleTapDown,
-          onDoubleTap: _handleDoubleTap,
-          child: InteractiveViewer(
-            transformationController: _transformController,
-            minScale: _minScale,
-            maxScale: _maxScale,
-            onInteractionStart: _handleInteractionStart,
-            onInteractionUpdate: _handleInteractionUpdate,
-            onInteractionEnd: _handleInteractionEnd,
-            child: Center(child: imageWidget),
-          ),
-        ),
-
-        // 加载指示器
-        if (_isLoading) Positioned.fill(child: _buildLoadingIndicator(context)),
-      ],
+    return ZoomableImageViewport(
+      controller: widget.transformationController,
+      minScale: 0.5,
+      maxScale: 4,
+      onTapUp: widget.onTouchTap == null ? null : _handleTapUp,
+      onInteractionStart: _handleInteractionStart,
+      onInteractionUpdate: _handleInteractionUpdate,
+      onInteractionEnd: _handleInteractionEnd,
+      child: Center(child: imageWidget),
     );
   }
 }

@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
+import '../../../../core/services/interactive_work_gate.dart';
 import '../../../themes/theme_extension.dart';
+import '../../../widgets/app_branch_visibility.dart';
 import 'mobile_workbench_state.dart';
 import 'mobile_workbench_tab_bar.dart';
 
@@ -23,6 +28,7 @@ class MobileWorkbenchView extends StatefulWidget {
     this.eager = const {},
     this.showTabBar = true,
     this.swipeEnabled = true,
+    this.prewarmAdjacent = false,
     this.referenceCount = 0,
     this.hasUnseenResult = false,
     this.tabBarPadding = const EdgeInsets.fromLTRB(12, 2, 12, 8),
@@ -37,6 +43,9 @@ class MobileWorkbenchView extends StatefulWidget {
 
   /// 软键盘弹出时关闭横滑，避免编辑中误切页签。
   final bool swipeEnabled;
+
+  /// 空闲时分步预热当前页签的相邻未构建面板，消除首次横滑中途的整页构建卡顿。
+  final bool prewarmAdjacent;
   final int referenceCount;
   final bool hasUnseenResult;
   final EdgeInsetsGeometry tabBarPadding;
@@ -95,10 +104,15 @@ class _PagerFrame {
 
 class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
     with SingleTickerProviderStateMixin {
+  static const Duration _prewarmDelay = Duration(milliseconds: 900);
+  static const Duration _prewarmQuietWindow = Duration(milliseconds: 600);
+
   final Set<MobileWorkbenchTab> _built = {};
+  final Map<MobileWorkbenchTab, Widget> _paneCache = {};
   late final ValueNotifier<_PagerFrame> _frame;
   late final ValueNotifier<double> _position;
   late final AnimationController _settle;
+  Timer? _prewarmTimer;
   double _width = 1;
   double _drag = 0;
   bool _settleCommits = false;
@@ -118,11 +132,19 @@ class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
     _settle = AnimationController(vsync: this)
       ..addListener(_onSettleTick)
       ..addStatusListener(_onSettleStatus);
+    _scheduleAdjacentPrewarm();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _paneCache.clear();
   }
 
   @override
   void didUpdateWidget(covariant MobileWorkbenchView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _paneCache.clear();
     _built.addAll(widget.eager);
     if (!listEquals(oldWidget.tabs, widget.tabs)) {
       _settle.stop();
@@ -130,6 +152,7 @@ class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
       final index = _indexOf(widget.selected);
       _built.add(widget.tabs[index]);
       _frame.value = _PagerFrame.settled(index);
+      _scheduleAdjacentPrewarm();
       return;
     }
     if (!widget.swipeEnabled && !_settle.isAnimating && _drag != 0) {
@@ -137,6 +160,14 @@ class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
       // 事件，直接回到当前页。
       _drag = 0;
       _frame.value = _PagerFrame.settled(_index);
+    }
+    if (oldWidget.prewarmAdjacent != widget.prewarmAdjacent) {
+      if (widget.prewarmAdjacent) {
+        _scheduleAdjacentPrewarm();
+      } else {
+        _prewarmTimer?.cancel();
+        _prewarmTimer = null;
+      }
     }
     final target = _indexOf(widget.selected);
     final frame = _frame.value;
@@ -150,10 +181,52 @@ class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
 
   @override
   void dispose() {
+    _prewarmTimer?.cancel();
+    _prewarmTimer = null;
     _settle.dispose();
     _frame.dispose();
     _position.dispose();
     super.dispose();
+  }
+
+  MobileWorkbenchTab? _nextUnbuiltAdjacentTab() {
+    final index = _index;
+    for (final candidate in [index + 1, index - 1]) {
+      if (candidate >= 0 && candidate < widget.tabs.length) {
+        final tab = widget.tabs[candidate];
+        if (!_built.contains(tab)) return tab;
+      }
+    }
+    return null;
+  }
+
+  void _scheduleAdjacentPrewarm([Duration delay = _prewarmDelay]) {
+    _prewarmTimer?.cancel();
+    _prewarmTimer = null;
+    if (!widget.prewarmAdjacent || _nextUnbuiltAdjacentTab() == null) return;
+    _prewarmTimer = Timer(delay, _tryPrewarmAdjacent);
+  }
+
+  void _tryPrewarmAdjacent() {
+    _prewarmTimer = null;
+    if (!mounted || !widget.prewarmAdjacent) return;
+    final nextTab = _nextUnbuiltAdjacentTab();
+    if (nextTab == null) return;
+    if (_settle.isAnimating ||
+        _drag != 0 ||
+        !AppBranchVisibility.of(context) ||
+        !TickerMode.valuesOf(context).enabled ||
+        SchedulerBinding.instance.transientCallbackCount > 0 ||
+        !InteractiveWorkGate.instance.isQuietFor(_prewarmQuietWindow)) {
+      _scheduleAdjacentPrewarm(_prewarmQuietWindow);
+      return;
+    }
+    if (_built.add(nextTab)) {
+      setState(() {});
+    }
+    if (_nextUnbuiltAdjacentTab() != null) {
+      _scheduleAdjacentPrewarm();
+    }
   }
 
   int _indexOf(MobileWorkbenchTab tab) {
@@ -167,11 +240,15 @@ class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
 
   /// 外部选择（点按页签、生成跳转等）：新旧两页直接滑动衔接。
   void _jumpTo(int target) {
+    _prewarmTimer?.cancel();
+    _prewarmTimer = null;
+    InteractiveWorkGate.instance.markInteraction();
     _settle.stop();
     _drag = 0;
     final from = _index;
     if (_reduceMotion || from == target) {
       _frame.value = _PagerFrame.settled(target);
+      _scheduleAdjacentPrewarm();
       return;
     }
     _frame.value = _PagerFrame.moving(
@@ -230,9 +307,13 @@ class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
     if (landed != _indexOf(widget.selected)) {
       widget.onSelected(widget.tabs[landed]);
     }
+    _scheduleAdjacentPrewarm();
   }
 
   void _onDragStart(DragStartDetails details) {
+    _prewarmTimer?.cancel();
+    _prewarmTimer = null;
+    InteractiveWorkGate.instance.markInteraction();
     if (_settle.isAnimating) {
       _settle.stop();
       _finishSettle();
@@ -298,7 +379,10 @@ class _MobileWorkbenchViewState extends State<MobileWorkbenchView>
             key: ValueKey('mobile-workbench-pane-${tab.name}'),
             frame: _frame,
             page: widget.tabs.indexOf(tab),
-            child: widget.builders[tab]!(context),
+            child: _paneCache.putIfAbsent(
+              tab,
+              () => widget.builders[tab]!(context),
+            ),
           ),
     ];
     // 横滑开关只改变识别器集合，不增删外层节点：软键盘弹出时停用横滑，
@@ -368,6 +452,7 @@ class _PaneSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final parentVisible = AppBranchVisibility.of(context);
     return ValueListenableBuilder<_PagerFrame>(
       valueListenable: frame,
       child: child,
@@ -377,16 +462,19 @@ class _PaneSlot extends StatelessWidget {
         final settled = visible && !frame.isMoving && page == frame.index;
         return Offstage(
           offstage: !visible,
-          child: TickerMode(
-            enabled: visible,
-            child: IgnorePointer(
-              ignoring: !settled,
-              child: ExcludeSemantics(
-                excluding: !settled,
-                child: FractionalTranslation(
-                  translation: Offset(offset ?? 0, 0),
-                  // 横滑时只移动已绘制的图层，面板内容不逐帧重绘。
-                  child: RepaintBoundary(child: child),
+          child: AppBranchVisibility(
+            isVisible: parentVisible && visible,
+            child: TickerMode(
+              enabled: visible,
+              child: IgnorePointer(
+                ignoring: !settled,
+                child: ExcludeSemantics(
+                  excluding: !settled,
+                  child: FractionalTranslation(
+                    translation: Offset(offset ?? 0, 0),
+                    // 横滑时只移动已绘制的图层，面板内容不逐帧重绘。
+                    child: RepaintBoundary(child: child),
+                  ),
                 ),
               ),
             ),
@@ -406,15 +494,19 @@ class _PaneSlot extends StatelessWidget {
 class _WorkbenchSwipeRecognizer extends HorizontalDragGestureRecognizer {
   _WorkbenchSwipeRecognizer({super.debugOwner});
 
+  bool _checkedEditableText = false;
   bool _startedOnText = false;
   Offset _origin = Offset.zero;
   Offset _latest = Offset.zero;
+  int _viewId = 0;
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
-    _startedOnText = _hitsEditableText(event);
+    _checkedEditableText = false;
+    _startedOnText = false;
     _origin = event.position;
     _latest = event.position;
+    _viewId = event.viewId;
     super.addAllowedPointer(event);
   }
 
@@ -429,20 +521,24 @@ class _WorkbenchSwipeRecognizer extends HorizontalDragGestureRecognizer {
     PointerDeviceKind pointerDeviceKind,
     double? deviceTouchSlop,
   ) {
-    if (!_startedOnText) {
-      return super.hasSufficientGlobalDistanceToAccept(
-        pointerDeviceKind,
-        deviceTouchSlop,
-      );
-    }
     final delta = _latest - _origin;
-    final slop = computeHitSlop(pointerDeviceKind, gestureSettings) / 2;
-    return delta.dx.abs() > slop && delta.dx.abs() > delta.dy.abs() * 2;
+    final halfSlop = computeHitSlop(pointerDeviceKind, gestureSettings) / 2;
+    if (delta.dx.abs() > halfSlop && delta.dx.abs() > delta.dy.abs() * 2) {
+      if (!_checkedEditableText) {
+        _checkedEditableText = true;
+        _startedOnText = _hitsEditableText(_origin, _viewId);
+      }
+      if (_startedOnText) return true;
+    }
+    return super.hasSufficientGlobalDistanceToAccept(
+      pointerDeviceKind,
+      deviceTouchSlop,
+    );
   }
 
-  static bool _hitsEditableText(PointerDownEvent event) {
+  static bool _hitsEditableText(Offset position, int viewId) {
     final result = HitTestResult();
-    WidgetsBinding.instance.hitTestInView(result, event.position, event.viewId);
+    WidgetsBinding.instance.hitTestInView(result, position, viewId);
     return result.path.any((entry) => entry.target is RenderEditable);
   }
 }

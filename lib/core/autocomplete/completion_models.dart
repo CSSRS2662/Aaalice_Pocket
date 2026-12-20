@@ -151,8 +151,20 @@ class CompletionQuery {
   final CompletionQueryKind kind;
 
   static final RegExp _chineseCharacter = RegExp(r'[\u3400-\u9fff]');
+  static final RegExp _tagSymbol = RegExp(r'[\p{P}\p{S}]', unicode: true);
 
   bool get isChinese => _chineseCharacter.hasMatch(token);
+
+  /// The parser also turns spaces into underscores. Only an underscore the
+  /// user actually typed narrows the search to a literal tag prefix.
+  bool get usesLiteralTagMatching {
+    if (kind != CompletionQueryKind.tag || isChinese) return false;
+    if (_tagSymbol.hasMatch(token.replaceAll('_', ''))) return true;
+    return token.contains('_') &&
+        fullText
+            .substring(replacementRange.start, replacementRange.end)
+            .contains('_');
+  }
 
   /// The categories typed matches may come from: the `artist:` prefix and the
   /// user's choice both apply. Null lists every category; an empty set means

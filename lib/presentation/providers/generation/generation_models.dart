@@ -309,6 +309,8 @@ class StreamPreviewSlot {
   }
 }
 
+enum GenerationLoadingStyle { dots, focus, bars }
+
 /// 图像生成状态
 class ImageGenerationState {
   final GenerationStatus status;
@@ -319,6 +321,7 @@ class ImageGenerationState {
   final int currentImage; // 当前第几张 (1-based)
   final int totalImages; // 总共几张
   final int activeSeed; // -1 表示当前样本的种子还未知
+  final GenerationLoadingStyle loadingStyle;
 
   /// 流式预览图像（渐进式生成过程中的最新预览）
   final Uint8List? streamPreview;
@@ -361,6 +364,7 @@ class ImageGenerationState {
     this.currentImage = 0,
     this.totalImages = 0,
     this.activeSeed = -1,
+    this.loadingStyle = GenerationLoadingStyle.dots,
     this.streamPreview,
     this.focusedPreviewPlacement,
     this.streamPreviewSlots = const [],
@@ -384,6 +388,7 @@ class ImageGenerationState {
     int? currentImage,
     int? totalImages,
     int? activeSeed,
+    GenerationLoadingStyle? loadingStyle,
     Uint8List? streamPreview,
     FocusedStreamPreviewPlacement? focusedPreviewPlacement,
     List<StreamPreviewSlot>? streamPreviewSlots,
@@ -408,6 +413,7 @@ class ImageGenerationState {
       currentImage: currentImage ?? this.currentImage,
       totalImages: totalImages ?? this.totalImages,
       activeSeed: activeSeed ?? this.activeSeed,
+      loadingStyle: loadingStyle ?? this.loadingStyle,
       streamPreview: clearStreamPreview
           ? null
           : (streamPreview ?? this.streamPreview),

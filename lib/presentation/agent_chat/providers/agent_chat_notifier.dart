@@ -135,6 +135,7 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
   late AgentChatDraftController _draftController;
   bool _draftControllerInitialized = false;
   late AgentChatEventController _eventController;
+  bool _eventControllerInitialized = false;
   AgentChatSessionController? _sessionControllerValue;
   AgentToolPermissionController? _permissionController;
   AgentUserQuestionController? _questionController;
@@ -153,6 +154,9 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
   Future<void> _sendDispatch = Future<void>.value();
   bool _settingsApplyPending = false;
   bool _preparingRun = false;
+  bool _runForegroundActive = false;
+  Future<void> Function()? _activeRunForegroundRelease;
+  Future<void> _foregroundHoldOp = Future<void>.value();
   AgentPermissionMode? _activePermissionMode;
   AgentSettings? _activeAgentSettings;
   (ProviderConfig, String, String?)? _routeCache;
@@ -236,6 +240,7 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
                 approvalRequest: boundRequest,
                 workPhase: AgentChatWorkPhase.awaitingApproval,
               );
+        _syncRunForegroundHold();
       },
       isMounted: () => mounted,
     );
@@ -246,6 +251,7 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
           questionRequest: request,
           clearQuestionRequest: request == null,
         );
+        _syncRunForegroundHold();
       },
     );
     _toolRegistryBuilder = AgentToolRegistryBuilder(
@@ -282,6 +288,7 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
       writeState: (next) => state = next,
       isMounted: () => mounted,
     );
+    _eventControllerInitialized = true;
 
     _usesPresetSkills = presetSkills != null;
     if (presetSkills != null) {
@@ -1177,7 +1184,6 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
     Future<void>? run;
     Agent? runAgent;
     var ownsRun = false;
-    Future<void> Function()? releaseForeground;
 
     try {
       await previousDispatch;
@@ -1258,18 +1264,7 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
       _activePermissionMode = permissionMode;
       _activeRoute = _routeCache;
       // 前台服务只负责后台保活；系统不允许启动时照常运行，不让整轮失败。
-      try {
-        releaseForeground = await _ref
-            .read(androidForegroundTaskServiceProvider)
-            .acquire();
-      } catch (error, stackTrace) {
-        AppLogger.e(
-          'Unable to start the Agent foreground service',
-          error,
-          stackTrace,
-          'AgentChat',
-        );
-      }
+      await _acquireRunForegroundHold();
       final capability = _modelCapability(_activeRoute);
       agent.state.model = capability.model;
       if (!capability.levels.contains(agent.state.thinkingLevel)) {
@@ -1339,7 +1334,7 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
         _queueSettingsRefresh();
       }
     } finally {
-      if (run == null) await _releaseForegroundTask(releaseForeground);
+      if (ownsRun && run == null) await _endRunForegroundHold();
       if (!dispatchDone.isCompleted) dispatchDone.complete();
     }
 
@@ -1352,7 +1347,7 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
       AppLogger.e('Agent run failed', e, stackTrace, 'AgentChat');
       state = state.copyWith(error: e.toString());
     } finally {
-      if (!await _releaseForegroundTask(releaseForeground)) succeeded = false;
+      if (!await _endRunForegroundHold()) succeeded = false;
       _activePermissionMode = null;
       _activeAgentSettings = null;
       _activeRoute = null;
@@ -1367,6 +1362,76 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
       if (_settingsApplyPending) _queueSettingsRefresh();
     }
     return succeeded;
+  }
+
+  bool get _isWaitingForUserInput =>
+      state.approvalRequest != null || state.questionRequest != null;
+
+  Future<void> _enqueueForegroundOp(Future<void> Function() action) {
+    final next = _foregroundHoldOp.then((_) => action());
+    _foregroundHoldOp = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> _acquireRunForegroundHold() {
+    _runForegroundActive = true;
+    return _enqueueForegroundOp(_ensureForegroundHoldLocked);
+  }
+
+  Future<void> _ensureForegroundHoldLocked() async {
+    if (!mounted ||
+        !_runForegroundActive ||
+        _isWaitingForUserInput ||
+        _activeRunForegroundRelease != null) {
+      return;
+    }
+    try {
+      final release = await _ref
+          .read(androidForegroundTaskServiceProvider)
+          .acquire();
+      if (!mounted || !_runForegroundActive || _isWaitingForUserInput) {
+        await release();
+        return;
+      }
+      _activeRunForegroundRelease = release;
+    } catch (error, stackTrace) {
+      AppLogger.e(
+        'Unable to start the Agent foreground service',
+        error,
+        stackTrace,
+        'AgentChat',
+      );
+    }
+  }
+
+  /// 等待人工审批或用户问答期间主动释放前台服务与唤醒锁，避免用户长时间未响应导致整夜保活耗电；
+  /// 恢复执行时再尝试重新获取。
+  void _syncRunForegroundHold() {
+    if (!_runForegroundActive) return;
+    if (_isWaitingForUserInput) {
+      unawaited(
+        _enqueueForegroundOp(() async {
+          final release = _activeRunForegroundRelease;
+          _activeRunForegroundRelease = null;
+          await _releaseForegroundTask(release);
+        }),
+      );
+    } else {
+      unawaited(_enqueueForegroundOp(_ensureForegroundHoldLocked));
+    }
+  }
+
+  Future<bool> _endRunForegroundHold() async {
+    _runForegroundActive = false;
+    var ok = true;
+    await _enqueueForegroundOp(() async {
+      final release = _activeRunForegroundRelease;
+      _activeRunForegroundRelease = null;
+      if (!await _releaseForegroundTask(release)) {
+        ok = false;
+      }
+    });
+    return ok;
   }
 
   Future<bool> _releaseForegroundTask(Future<void> Function()? release) async {
@@ -1476,8 +1541,27 @@ class AgentChatNotifier extends StateNotifier<AgentChatState> {
   Future<void> _handleEvent(AgentEvent event, AbortSignal signal) =>
       _eventController.handle(event, signal);
 
+  /// 在面板卸载前立即刷出待防抖的草稿，避免丢失输入或残留未到期定时器。
+  void flushComposerDraftSync() {
+    if (_draftControllerInitialized) {
+      _draftController.flushComposerDraftSync();
+    }
+  }
+
   @override
   void dispose() {
+    _runForegroundActive = false;
+    if (_eventControllerInitialized) {
+      _eventController.dispose();
+    }
+    if (_draftControllerInitialized) {
+      _draftController.dispose();
+    }
+    final release = _activeRunForegroundRelease;
+    _activeRunForegroundRelease = null;
+    if (release != null) {
+      unawaited(release().catchError((_) {}));
+    }
     _sessionControllerValue?.agent?.abort();
     _questionController?.cancel();
     _permissionController?.dispose();

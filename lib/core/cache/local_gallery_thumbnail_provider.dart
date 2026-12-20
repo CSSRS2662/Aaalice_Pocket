@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:path/path.dart' as p;
 
+import 'local_gallery_thumbnail_disk_cache.dart';
+
 /// The resize behavior used while decoding a local gallery image.
 enum LocalGalleryThumbnailFit { cover, contain }
 
@@ -242,8 +244,9 @@ class _LocalGalleryDecodeScheduler {
 
 /// Decodes a local image directly to the physical pixels needed by its card.
 ///
-/// No derivative is written to the gallery or application cache directory.
-/// Flutter's bounded [ImageCache] owns the decoded result using LRU semantics.
+/// Decoded single-frame thumbnails are cached in [LocalGalleryThumbnailDiskCache]
+/// under the system application cache directory (never inside the user's gallery
+/// directory), while Flutter's bounded [ImageCache] owns decoded GPU textures.
 class LocalGalleryThumbnailProvider
     extends ImageProvider<LocalGalleryThumbnailKey> {
   static const int maximumDecodedDimension = 4096;
@@ -279,10 +282,15 @@ class LocalGalleryThumbnailProvider
     LocalGalleryThumbnailKey key,
     ImageDecoderCallback decode,
   ) {
+    var shouldPersistToDisk = false;
     final completer = MultiFrameImageStreamCompleter(
       codec: _LocalGalleryDecodeScheduler.instance.schedule(
         key,
-        () => _loadAsync(key, decode),
+        () => _loadAsync(
+          key,
+          decode,
+          onDiskCacheMissSingleFrame: () => shouldPersistToDisk = true,
+        ),
       ),
       scale: 1,
       debugLabel: key.toString(),
@@ -298,6 +306,21 @@ class LocalGalleryThumbnailProvider
         ),
       ],
     );
+    late final ImageStreamListener diskCacheListener;
+    diskCacheListener = ImageStreamListener(
+      (imageInfo, _) {
+        completer.removeListener(diskCacheListener);
+        if (!shouldPersistToDisk) {
+          imageInfo.dispose();
+          return;
+        }
+        LocalGalleryThumbnailDiskCache.instance.scheduleStore(key, imageInfo);
+      },
+      onError: (_, __) {
+        completer.removeListener(diskCacheListener);
+      },
+    );
+    completer.addListener(diskCacheListener);
     completer.addEphemeralErrorListener((_, __) {
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
     });
@@ -306,8 +329,9 @@ class LocalGalleryThumbnailProvider
 
   Future<ui.Codec> _loadAsync(
     LocalGalleryThumbnailKey key,
-    ImageDecoderCallback decode,
-  ) async {
+    ImageDecoderCallback decode, {
+    required VoidCallback onDiskCacheMissSingleFrame,
+  }) async {
     final file = File(key.source.path);
     final stat = await file.stat();
     if (stat.type != FileSystemEntityType.file) {
@@ -329,6 +353,21 @@ class LocalGalleryThumbnailProvider
       throw StateError('Local gallery image changed while it was displayed.');
     }
 
+    // 优先命中 L2 磁盘缩略图缓存，避免大 PNG 重复从头解码与缩采样。
+    final cachedFile = await LocalGalleryThumbnailDiskCache.instance.lookupFile(
+      key,
+    );
+    if (cachedFile != null) {
+      try {
+        final cachedBuffer = await ui.ImmutableBuffer.fromFilePath(
+          cachedFile.path,
+        );
+        return await decode(cachedBuffer);
+      } catch (_) {
+        unawaited(LocalGalleryThumbnailDiskCache.instance.evictKey(key));
+      }
+    }
+
     final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
     final afterReadStat = await file.stat();
     if (afterReadStat.type != FileSystemEntityType.file ||
@@ -338,7 +377,7 @@ class LocalGalleryThumbnailProvider
       buffer.dispose();
       throw StateError('Local gallery image changed while it was decoded.');
     }
-    return decode(
+    final codec = await decode(
       buffer,
       getTargetSize: (intrinsicWidth, intrinsicHeight) => _decodeTarget(
         intrinsicWidth: intrinsicWidth,
@@ -347,6 +386,10 @@ class LocalGalleryThumbnailProvider
         fit: key.fit,
       ),
     );
+    if (codec.frameCount == 1) {
+      onDiskCacheMissSingleFrame();
+    }
+    return codec;
   }
 
   static ui.TargetImageSize calculateDecodeTarget({

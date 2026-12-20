@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nai_launcher/l10n/app_localizations.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_group_controller.dart';
 import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_group_grid.dart';
+import 'package:nai_launcher/presentation/screens/generation/widgets/prompt_group_summary.dart';
 
 class _Calls {
   final opened = <String>[];
@@ -13,9 +14,13 @@ class _Calls {
   var reordered = 0;
 }
 
-Future<(PromptGroupCollection, _Calls)> _pumpGrid(WidgetTester tester) async {
+Future<(PromptGroupCollection, _Calls)> _pumpGrid(
+  WidgetTester tester, {
+  Size size = const Size(400, 800),
+  TextScaler textScaler = TextScaler.noScaling,
+}) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(400, 800);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   final groups = PromptGroupCollection.fromJson([
@@ -31,6 +36,10 @@ Future<(PromptGroupCollection, _Calls)> _pumpGrid(WidgetTester tester) async {
       locale: const Locale('en'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+        child: child!,
+      ),
       home: Scaffold(
         body: SingleChildScrollView(
           padding: const EdgeInsets.all(12),
@@ -81,36 +90,86 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a tile is two lines tall with the dot and cross at its ends', (
-    tester,
-  ) async {
-    final (groups, _) = await _pumpGrid(tester);
-    final tile = tester.getRect(_tile('s0'));
-    // 2 × 13 × 1.45 text plus 9 above and below.
-    expect(tile.height, 56);
-    final dot = tester.getRect(
-      find.byKey(const ValueKey('prompt_group_enabled_s0')),
-    );
-    final cross = tester.getRect(_cross('s0'));
-    for (final control in [dot, cross]) {
-      expect(control.width, 44);
-      expect(control.height, tile.height);
-    }
-    expect(dot.left, tile.left);
-    expect(cross.right, tile.right);
-    final text = tester.getRect(
-      find.descendant(of: _tile('s0'), matching: find.byType(RichText)).first,
-    );
-    expect(text.left, greaterThanOrEqualTo(dot.right));
-    expect(text.right, lessThanOrEqualTo(cross.left));
+  testWidgets(
+    'compact tiles have a centered delete on the left and toggle on the right',
+    (tester) async {
+      final (groups, _) = await _pumpGrid(tester);
+      final tile = tester.getRect(_tile('s0'));
+      expect(tile.height, 46);
+      final dotFinder = find.byKey(const ValueKey('prompt_group_enabled_s0'));
+      final dot = tester.getRect(dotFinder);
+      final cross = tester.getRect(_cross('s0'));
+      for (final control in [dot, cross]) {
+        expect(control.width, greaterThanOrEqualTo(44));
+        expect(control.height, tile.height);
+      }
+      expect(cross.left, tile.left);
+      expect(dot.right, tile.right);
+      final crossCenter = tester.getCenter(
+        find.descendant(
+          of: _cross('s0'),
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+      );
+      final dotCenter = tester.getCenter(
+        find.descendant(
+          of: dotFinder,
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      expect(dotCenter.dy, tile.center.dy);
+      expect(crossCenter.dy, tile.center.dy);
+      expect(crossCenter.dx - tile.left, 24);
+      expect(tile.right - dotCenter.dx, 24);
+      final text = tester.getRect(
+        find.descendant(
+          of: _tile('s0'),
+          matching: find.byType(PromptGroupSummary),
+        ),
+      );
+      expect(text.left, greaterThanOrEqualTo(cross.right));
+      expect(text.right, lessThanOrEqualTo(dot.left));
 
-    // Off is shown by the hollow dot and faded text, not a label.
-    groups.setEnabled('s0', false);
-    await tester.pump();
-    expect(find.text(_l10n(tester).prompt_groupOff), findsNothing);
-    expect(tester.getRect(_tile('s0')).height, 56);
-    expect(tester.takeException(), isNull);
-  });
+      // Off is shown by the hollow dot and faded text, not a label.
+      groups.setEnabled('s0', false);
+      await tester.pump();
+      expect(find.text(_l10n(tester).prompt_groupOff), findsNothing);
+      expect(tester.getRect(_tile('s0')).height, 46);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final width in [320.0, 600.0, 840.0, 1180.0, 1600.0]) {
+    testWidgets('both tile controls fit with large text at $width dp', (
+      tester,
+    ) async {
+      final (_, calls) = await _pumpGrid(
+        tester,
+        size: Size(width, 320),
+        textScaler: const TextScaler.linear(3),
+      );
+      final tile = tester.getRect(_tile('s0'));
+      final dot = find.byKey(const ValueKey('prompt_group_enabled_s0'));
+      final cross = _cross('s0');
+      for (final control in [cross, dot]) {
+        final rect = tester.getRect(control);
+        expect(rect.width, greaterThanOrEqualTo(44));
+        expect(rect.height, greaterThanOrEqualTo(44));
+        expect(rect.left, greaterThanOrEqualTo(tile.left));
+        expect(rect.right, lessThanOrEqualTo(tile.right));
+        expect(rect.center.dy, tile.center.dy);
+      }
+      await tester.tap(dot);
+      await tester.tap(cross);
+      await tester.pump();
+      expect(calls.toggled, ['s0']);
+      expect(
+        _crossTooltip(tester, 's0'),
+        _l10n(tester).prompt_groupDeleteAgain,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('tap opens a section and the dot toggles it', (tester) async {
     final (_, calls) = await _pumpGrid(tester);

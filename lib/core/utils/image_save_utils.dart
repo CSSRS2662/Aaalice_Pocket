@@ -6,17 +6,21 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
 import '../../data/models/gallery/nai_image_metadata.dart';
+import '../../data/models/gallery/nai_image_metadata_raw_decoder.dart';
+import '../../data/models/gallery/prompt_group_snapshot.dart';
 import '../../data/models/fixed_tag/fixed_tag_usage_snapshot.dart';
 import '../../data/models/image/image_params.dart';
 import '../../data/services/fixed_tag/fixed_tag_usage_record_store.dart';
 import '../../data/services/image_metadata_service.dart';
 import '../../data/services/metadata/hash_calculator.dart';
 import '../../data/services/metadata/unified_metadata_parser.dart';
+import '../../data/services/prompt_group/prompt_group_record_store.dart';
 import '../constants/api_constants.dart';
 import '../enums/image_model_mode.dart';
 import '../enums/precise_ref_type.dart';
 import 'app_logger.dart';
 import 'generated_image_saves.dart';
+import 'image_metadata_supplement.dart';
 import 'isolate_pool.dart';
 import 'novelai_dataset_prefix.dart';
 import 'prompt_semantics_utils.dart';
@@ -343,12 +347,56 @@ class ImageSaveUtils {
     return file;
   }
 
-  static bool hasEmbeddedNovelAiMetadata(Uint8List imageBytes) {
+  /// 当原图完整解析后缺少 [metadata] 中已有的提示词时，用 [metadata] 补齐缺失字段，
+  /// 同时完整保留原图已有参数与文本头信息。
+  static Future<Uint8List> supplementImageBytesWithMetadata({
+    required Uint8List imageBytes,
+    required NaiImageMetadata metadata,
+    bool useStealth = false,
+  }) {
+    final payload = ImageMetadataSupplement.buildSupplementedPayload(
+      imageBytes: imageBytes,
+      metadata: metadata,
+      modelSourceName: getModelSourceName,
+    );
+    return _embedNaiAlignedMetadata(
+      imageBytes: imageBytes,
+      commentJson: payload.commentJson,
+      description: payload.description,
+      software: payload.software,
+      source: payload.source,
+      useStealth: useStealth,
+    );
+  }
+
+  static bool hasEmbeddedNovelAiMetadata(
+    Uint8List imageBytes, {
+    NaiImageMetadata? expectedMetadata,
+  }) {
     return _hasReadableNovelAiMetadata(
       imageBytes,
       _extractEmbeddedPngMetadata(imageBytes),
+      expectedMetadata: expectedMetadata,
     );
   }
+
+  static Future<bool> hasEmbeddedNovelAiMetadataAsync(
+    Uint8List imageBytes, {
+    NaiImageMetadata? expectedMetadata,
+  }) => ComputeGate().runCompute(
+    _checkEmbeddedNovelAiMetadata,
+    _MetadataCheckRequest(
+      bytes: TransferableTypedData.fromList([imageBytes]),
+      expectedMetadata: expectedMetadata,
+    ),
+    debugLabel: 'check-generated-image-metadata',
+  );
+
+  static bool _checkEmbeddedNovelAiMetadata(_MetadataCheckRequest request) =>
+      hasEmbeddedNovelAiMetadata(
+        request.bytes.materialize().asUint8List(),
+        expectedMetadata: request.expectedMetadata,
+      );
 
   /// 从元数据重新构建 ImageParams
   ///
@@ -462,14 +510,26 @@ class ImageSaveUtils {
       }
 
       final commentJson = _tryDecodeJsonMap(rawComment);
-      if (commentJson == null || !commentJson.containsKey('prompt')) {
+      if (commentJson == null ||
+          (!commentJson.containsKey('prompt') &&
+              !NaiImageMetadataRawDecoder.hasStructuredPromptSection(
+                commentJson,
+              ))) {
         return null;
       }
 
+      final extractedPrompt = NaiImageMetadataRawDecoder.extractPromptText(
+        commentJson,
+      );
+      final rawDescription = textData['Description'];
+      final description =
+          (rawDescription != null && rawDescription.trim().isNotEmpty)
+          ? rawDescription
+          : extractedPrompt;
+
       return _EmbeddedPngMetadata(
         commentJson: commentJson,
-        description:
-            textData['Description'] ?? (commentJson['prompt'] as String? ?? ''),
+        description: description,
         software: textData['Software'] ?? 'NovelAI',
         source: textData['Source'] ?? 'NovelAI',
       );
@@ -480,22 +540,39 @@ class ImageSaveUtils {
 
   static bool _hasReadableNovelAiMetadata(
     Uint8List imageBytes,
-    _EmbeddedPngMetadata? embeddedMetadata,
-  ) {
-    if (embeddedMetadata != null) {
+    _EmbeddedPngMetadata? embeddedMetadata, {
+    NaiImageMetadata? expectedMetadata,
+  }) {
+    if (embeddedMetadata != null &&
+        expectedMetadata == null &&
+        ImageMetadataSupplement.hasEmbeddedPromptContent(
+          embeddedMetadata.commentJson,
+        )) {
       return true;
     }
 
     final result = UnifiedMetadataParser.parseFromPng(imageBytes);
-    if (!result.success) {
+    if (!result.success || result.metadata == null) {
       return false;
     }
+    final parsed = result.metadata!;
     final sourceFormat = result.sourceFormat?.toLowerCase() ?? '';
-    final software = result.metadata?.software?.toLowerCase() ?? '';
-    final source = result.metadata?.source?.toLowerCase() ?? '';
-    return sourceFormat.contains('novelai') ||
+    final software = parsed.software?.toLowerCase() ?? '';
+    final source = parsed.source?.toLowerCase() ?? '';
+    final isNovelAi =
+        sourceFormat.contains('novelai') ||
         software.contains('novelai') ||
         source.contains('novelai');
+    if (!isNovelAi) {
+      return false;
+    }
+    if (expectedMetadata != null) {
+      return !ImageMetadataSupplement.isMissingExpectedPrompts(
+        parsed: parsed,
+        expected: expectedMetadata,
+      );
+    }
+    return ImageMetadataSupplement.hasAnyPromptContent(parsed);
   }
 
   /// 对齐 NAI 官网格式写入 PNG 文本块：
@@ -654,15 +731,21 @@ class ImageSaveUtils {
     required bool preserveOriginalBytes,
     required Future<Uint8List> Function() rebuild,
     required String source,
+    NaiImageMetadata? expectedMetadata,
     FixedTagUsageSnapshot? fixedTagUsageSnapshot,
     FixedTagUsageSnapshot? rebuiltFixedTagUsageSnapshot,
+    PromptGroupSnapshot? promptGroupSnapshot,
     int? seed,
     String? preferredFileName,
     DateTime? now,
     bool allowDuplicate = false,
   }) async {
     final rebuilt =
-        !preserveOriginalBytes && !hasEmbeddedNovelAiMetadata(imageBytes);
+        !preserveOriginalBytes &&
+        !hasEmbeddedNovelAiMetadata(
+          imageBytes,
+          expectedMetadata: expectedMetadata,
+        );
     late Uint8List bytes;
     final saved = await GeneratedImageSaves.saveOnce(
       rootPath: rootPath,
@@ -684,12 +767,16 @@ class ImageSaveUtils {
     final path = saved.path;
     if (saved.reused) {
       final existing = await File(path).readAsBytes();
+      final contentHash = await FileHashCalculator().calculateFromBytesAsync(
+        existing,
+      );
+      if (!preserveOriginalBytes) {
+        await _recordPromptGroupSnapshot(contentHash, promptGroupSnapshot);
+      }
       return SavedResultImage(
         path: path,
         bytes: existing,
-        contentHash: await FileHashCalculator().calculateFromBytesAsync(
-          existing,
-        ),
+        contentHash: contentHash,
         reused: true,
       );
     }
@@ -704,6 +791,7 @@ class ImageSaveUtils {
             ? rebuiltFixedTagUsageSnapshot ?? fixedTagUsageSnapshot
             : fixedTagUsageSnapshot,
       );
+      await _recordPromptGroupSnapshot(contentHash, promptGroupSnapshot);
     }
     return SavedResultImage(path: path, bytes: bytes, contentHash: contentHash);
   }
@@ -715,11 +803,13 @@ class ImageSaveUtils {
     required Uint8List imageBytes,
     required bool preserveOriginalBytes,
     required Future<Uint8List> Function() rebuild,
+    bool? hasNovelAiMetadata,
     FixedTagUsageSnapshot? fixedTagUsageSnapshot,
     FixedTagUsageSnapshot? rebuiltFixedTagUsageSnapshot,
   }) async {
     final rebuilt =
-        !preserveOriginalBytes && !hasEmbeddedNovelAiMetadata(imageBytes);
+        !preserveOriginalBytes &&
+        !(hasNovelAiMetadata ?? hasEmbeddedNovelAiMetadata(imageBytes));
     final bytes = rebuilt ? await rebuild() : imageBytes;
     if (!preserveOriginalBytes) {
       await _recordFixedTagUsage(
@@ -746,6 +836,27 @@ class ImageSaveUtils {
     } catch (error, stack) {
       AppLogger.e(
         'Failed to record fixed-tag usage for $contentHash',
+        error,
+        stack,
+        'ImageSaveUtils',
+      );
+    }
+  }
+
+  /// 补写元数据导致内容哈希变化时，同步记录分区快照以保证重启后仍可按文件哈希找回。
+  static Future<void> _recordPromptGroupSnapshot(
+    String contentHash,
+    PromptGroupSnapshot? snapshot,
+  ) async {
+    if (snapshot == null) return;
+    try {
+      await PromptGroupRecordStore().record(
+        contentHash: contentHash,
+        snapshot: snapshot,
+      );
+    } catch (error, stack) {
+      AppLogger.e(
+        'Failed to record prompt groups for $contentHash',
         error,
         stack,
         'ImageSaveUtils',
@@ -792,19 +903,7 @@ class ImageSaveUtils {
   /// 兼容历史“外层包装”结构：{Description, Software, Source, Comment:"{...}"}
   static Map<String, dynamic> _unwrapCommentIfWrapped(
     Map<String, dynamic> map,
-  ) {
-    final nested = map['Comment'];
-    if (map.containsKey('prompt')) {
-      return map;
-    }
-    if (nested is Map<String, dynamic>) {
-      return nested;
-    }
-    if (nested is String && nested.isNotEmpty) {
-      return _tryDecodeJsonMap(nested) ?? map;
-    }
-    return map;
-  }
+  ) => ImageMetadataSupplement.unwrapCommentIfWrapped(map);
 }
 
 /// 结果图落盘产物：最终字节、路径与内容哈希（固定词记录键）。
@@ -822,6 +921,13 @@ class SavedResultImage {
 
   /// 这张图之前已存过，[path] 是那个文件，本次没有写入，也不必再导出系统相册。
   final bool reused;
+}
+
+class _MetadataCheckRequest {
+  const _MetadataCheckRequest({required this.bytes, this.expectedMetadata});
+
+  final TransferableTypedData bytes;
+  final NaiImageMetadata? expectedMetadata;
 }
 
 class _MetadataWriteRequest {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../../../core/agent/agent.dart';
@@ -47,10 +48,16 @@ class AgentChatDraftController {
   final AgentResourceResolver Function() _createResourceResolver;
   final bool Function() _isMounted;
 
+  static const Duration _composerDraftDebounce = Duration(milliseconds: 350);
+
+  Timer? _composerDraftDebounceTimer;
   Future<void>? _composerDraftSaveFuture;
   bool _composerDraftDirty = false;
+  String? _pendingDraftSessionId;
+  String? _pendingDraftText;
 
   Future<AgentChatSessionDraft> loadSession(String sessionId) async {
+    await flushComposerDraft();
     final resources = await _resourceStore.load(sessionId);
     final composerText =
         _localStorage.getSetting<String>(
@@ -114,32 +121,79 @@ class AgentChatDraftController {
     final current = _readState();
     if (value == current.composerText) return;
     _writeState(current.copyWith(composerText: value));
+    if (current.activeSessionId.isEmpty) return;
+    _pendingDraftSessionId = current.activeSessionId;
+    _pendingDraftText = value;
     _composerDraftDirty = true;
+    _composerDraftDebounceTimer?.cancel();
+    _composerDraftDebounceTimer = Timer(_composerDraftDebounce, () {
+      _composerDraftDebounceTimer = null;
+      _startComposerDraftSaveLoop();
+    });
+  }
+
+  void _startComposerDraftSaveLoop() {
+    if (!_composerDraftDirty) return;
     _composerDraftSaveFuture ??= _saveComposerDraftLoop();
   }
+
+  Future<void> flushComposerDraft() async {
+    _composerDraftDebounceTimer?.cancel();
+    _composerDraftDebounceTimer = null;
+    if (_composerDraftDirty) {
+      _startComposerDraftSaveLoop();
+    }
+    await _composerDraftSaveFuture;
+  }
+
+  void flushComposerDraftSync() {
+    _composerDraftDebounceTimer?.cancel();
+    _composerDraftDebounceTimer = null;
+    if (_composerDraftDirty) {
+      final sessionId = _pendingDraftSessionId;
+      final text = _pendingDraftText;
+      _composerDraftDirty = false;
+      _pendingDraftSessionId = null;
+      _pendingDraftText = null;
+      if (sessionId != null && sessionId.isNotEmpty && text != null) {
+        unawaited(
+          _localStorage.setSetting('agent_chat_composer_draft:$sessionId', text),
+        );
+      }
+    }
+  }
+
+  void dispose() => flushComposerDraftSync();
 
   Future<void> _saveComposerDraftLoop() async {
     try {
       while (_composerDraftDirty) {
         _composerDraftDirty = false;
-        final current = _readState();
-        if (current.activeSessionId.isNotEmpty) {
+        final sessionId = _pendingDraftSessionId;
+        final text = _pendingDraftText;
+        _pendingDraftSessionId = null;
+        _pendingDraftText = null;
+        if (sessionId != null && sessionId.isNotEmpty && text != null) {
           await _localStorage.setSetting(
-            'agent_chat_composer_draft:${current.activeSessionId}',
-            current.composerText,
+            'agent_chat_composer_draft:$sessionId',
+            text,
           );
         }
       }
     } finally {
       _composerDraftSaveFuture = null;
-      if (_composerDraftDirty) {
+      if (_composerDraftDirty && _composerDraftDebounceTimer == null) {
         _composerDraftSaveFuture = _saveComposerDraftLoop();
       }
     }
   }
 
   Future<void> clearComposerText() async {
+    _composerDraftDebounceTimer?.cancel();
+    _composerDraftDebounceTimer = null;
     _composerDraftDirty = false;
+    _pendingDraftSessionId = null;
+    _pendingDraftText = null;
     await _composerDraftSaveFuture;
     final current = _readState();
     _writeState(current.copyWith(composerText: ''));

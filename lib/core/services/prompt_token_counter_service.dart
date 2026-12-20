@@ -2,9 +2,9 @@ import '../../data/models/character/character_prompt.dart';
 import '../constants/model_capabilities.dart';
 import '../utils/nai_prompt_parser.dart';
 import '../utils/prompt_edit_document.dart';
+import 'tokenizers/background_prompt_token_encoder.dart';
 import 'tokenizers/prompt_token_encoder.dart';
 import 'tokenizers/qwen_prompt_token_encoder.dart';
-import 'tokenizers/t5_prompt_token_encoder.dart';
 
 export 'tokenizers/prompt_token_encoder.dart';
 export 'tokenizers/t5_prompt_token_encoder.dart';
@@ -81,11 +81,18 @@ class PromptTokenCounterService {
   }
 
   static Future<PromptTokenCounterService> createDefault() async {
-    // Qwen 词表有 1MB 出头，只在真正切到 V5 时才加载。
-    final encoder = await T5PromptTokenEncoder.load(
-      assetPath: _t5TokenizerAssetPath,
+    // 词表解压解析与分词统一延后到后台 Isolate 按模型首次需要时加载，
+    // 避免默认 V5 启动时预先解析 T5 词表或阻塞 UI 线程。
+    return PromptTokenCounterService(
+      encoder: BackgroundPromptTokenEncoder(
+        family: PromptTokenizerFamily.t5,
+        assetPath: _t5TokenizerAssetPath,
+      ),
+      qwenEncoder: BackgroundPromptTokenEncoder(
+        family: PromptTokenizerFamily.qwen35,
+        assetPath: _qwenTokenizerAssetPath,
+      ),
     );
-    return PromptTokenCounterService(encoder: encoder);
   }
 
   Future<PromptTokenEncoder> _resolveEncoder(String model) async {
@@ -137,6 +144,106 @@ class PromptTokenCounterService {
     );
   }
 
+  /// 单次批量计数主提示词、角色与分组明细，对重复文本去重后一次性提交分词器。
+  Future<PromptTokenUsage?> countUsageWithBreakdown({
+    required String model,
+    required String mainText,
+    Iterable<String> extraTexts = const [],
+    required List<({String label, List<String> texts})> breakdownGroups,
+    bool applyWebAdjustment = true,
+  }) async {
+    final limit = tokenLimitForModel(model);
+    if (limit == null) {
+      return null;
+    }
+
+    final encoder = await _resolveEncoder(model);
+    final stripWeightSyntax = _stripsWeightSyntaxForCounting(model);
+
+    String normalize(String text) {
+      final effective = PromptEditDocument.effectiveText(text);
+      final normalizedText = stripWeightSyntax
+          ? _normalizePromptForCounting(effective)
+          : effective;
+      return normalizedText.trim().isEmpty ? '' : normalizedText;
+    }
+
+    final uniqueTexts = <String>[];
+    final textIndex = <String, int>{};
+
+    int register(String raw) {
+      final normalized = normalize(raw);
+      if (normalized.isEmpty) return -1;
+      return textIndex.putIfAbsent(normalized, () {
+        uniqueTexts.add(normalized);
+        return uniqueTexts.length - 1;
+      });
+    }
+
+    final totalIndices = <int>[
+      for (final text in _collectCountedTexts(
+        mainText: mainText,
+        extraTexts: extraTexts,
+      ))
+        register(text),
+    ];
+    final groupIndices = <({String label, List<int> indices})>[
+      for (final group in breakdownGroups)
+        (
+          label: group.label,
+          indices: [for (final text in group.texts) register(text)],
+        ),
+    ];
+
+    final List<int> counts;
+    if (uniqueTexts.isEmpty) {
+      counts = const [];
+    } else if (encoder is BatchPromptTokenEncoder) {
+      counts = await encoder.countTokensBatch(uniqueTexts);
+    } else {
+      counts = List<int>.filled(uniqueTexts.length, 0);
+      for (var i = 0; i < uniqueTexts.length; i++) {
+        counts[i] = await encoder.countTokens(uniqueTexts[i]);
+      }
+    }
+
+    int sumIndices(List<int> indices) {
+      var total = 0;
+      for (final idx in indices) {
+        if (idx >= 0) total += counts[idx];
+      }
+      return total;
+    }
+
+    final breakdown = <PromptTokenBreakdownEntry>[];
+    for (final group in groupIndices) {
+      final tokens = sumIndices(group.indices);
+      if (tokens > 0) {
+        breakdown.add(
+          PromptTokenBreakdownEntry(label: group.label, tokens: tokens),
+        );
+      }
+    }
+
+    final webAdjustment = applyWebAdjustment ? webAdjustmentForModel(model) : 0;
+    if (breakdown.isNotEmpty && webAdjustment > 0) {
+      breakdown.add(
+        PromptTokenBreakdownEntry(label: '网页端校准', tokens: webAdjustment),
+      );
+    }
+
+    var usedTokens = sumIndices(totalIndices);
+    if (usedTokens > 0 && webAdjustment > 0) {
+      usedTokens += webAdjustment;
+    }
+
+    return PromptTokenUsage(
+      usedTokens: usedTokens,
+      limit: limit,
+      breakdown: breakdown,
+    );
+  }
+
   Future<int> countTokensForTexts(
     Iterable<String> texts, {
     required String model,
@@ -145,7 +252,7 @@ class PromptTokenCounterService {
     final encoder = await _resolveEncoder(model);
     final stripWeightSyntax = _stripsWeightSyntaxForCounting(model);
 
-    var usedTokens = 0;
+    final normalizedTexts = <String>[];
     for (final text in texts) {
       // Qwen 会把首尾空白与换行也编码成 token，官网原样计数，这里不能 trim。
       final effective = PromptEditDocument.effectiveText(text);
@@ -155,7 +262,21 @@ class PromptTokenCounterService {
       if (normalizedText.trim().isEmpty) {
         continue;
       }
-      usedTokens += await encoder.countTokens(normalizedText);
+      normalizedTexts.add(normalizedText);
+    }
+
+    var usedTokens = 0;
+    if (normalizedTexts.isNotEmpty) {
+      if (encoder is BatchPromptTokenEncoder) {
+        final counts = await encoder.countTokensBatch(normalizedTexts);
+        for (final count in counts) {
+          usedTokens += count;
+        }
+      } else {
+        for (final normalizedText in normalizedTexts) {
+          usedTokens += await encoder.countTokens(normalizedText);
+        }
+      }
     }
 
     if (applyWebAdjustment && usedTokens > 0) {

@@ -180,6 +180,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('double tap zoom hands horizontal drags to the image', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _pumpViewer(
+      tester,
+      images: [
+        _TestImageData('first', _validPngBytes),
+        _TestImageData('second', _validPngBytes),
+      ],
+      interactionPolicy: InteractionPolicy.touchFirst,
+      showMetadataPanel: false,
+    );
+    await tester.pumpAndSettle();
+    final center = tester.getCenter(find.byType(PageView));
+    final transform = tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+        .transformationController!;
+
+    Future<void> doubleTap() async {
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+    }
+
+    await doubleTap();
+    expect(transform.value.getMaxScaleOnAxis(), 2.5);
+    final startX = transform.value.getTranslation().x;
+    await tester.timedDragFrom(
+      center,
+      const Offset(-250, 0),
+      const Duration(milliseconds: 450),
+    );
+    await tester.pumpAndSettle();
+    expect(transform.value.getTranslation().x, lessThan(startX));
+    expect(find.text('1 / 2'), findsOneWidget);
+
+    final pannedX = transform.value.getTranslation().x;
+    await tester.timedDragFrom(
+      center,
+      const Offset(180, 0),
+      const Duration(milliseconds: 450),
+    );
+    await tester.pumpAndSettle();
+    expect(transform.value.getTranslation().x, greaterThan(pannedX));
+    expect(find.text('1 / 2'), findsOneWidget);
+
+    await doubleTap();
+    expect(transform.value.getMaxScaleOnAxis(), 1);
+    await tester.flingFrom(center, const Offset(-260, 0), 850);
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+  });
+
   testWidgets('failed image replaces loading state with explicit error', (
     tester,
   ) async {

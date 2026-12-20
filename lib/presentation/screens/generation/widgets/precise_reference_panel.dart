@@ -17,6 +17,7 @@ import '../../../../data/services/precise_ref_library_storage_service.dart';
 import '../../../providers/generation/generation_panel_expansion_provider.dart';
 import '../../../providers/image_generation_provider.dart';
 import '../../../providers/precise_ref_library_provider.dart';
+import '../../../themes/core/layered_surface_style.dart';
 import '../../../utils/card_drop_reader.dart';
 import '../../../utils/precise_ref_library_import_helper.dart';
 import '../../../widgets/common/app_toast.dart';
@@ -24,8 +25,9 @@ import '../../../widgets/common/collapsible_image_panel.dart';
 import '../../../widgets/common/decoded_memory_image.dart';
 import '../../../widgets/common/image_card_action.dart';
 import '../../../widgets/common/precise_reference_type_dialog.dart';
-import '../../../widgets/common/themed_divider.dart';
 import '../../precise_ref_library/widgets/precise_ref_selector_dialog.dart';
+import 'precise_reference/precise_reference_group_dialog.dart';
+import 'precise_reference/precise_reference_group_section.dart';
 import 'precise_reference/precise_reference_image_card.dart';
 import 'precise_reference/precise_reference_warning.dart';
 
@@ -52,6 +54,7 @@ class _PreciseReferencePanelState extends ConsumerState<PreciseReferencePanel> {
       generationParamsNotifierProvider.select(
         (params) => (
           references: params.preciseReferences,
+          groupNames: params.preciseReferenceGroupNames,
           capabilities: params.capabilities.preciseReference,
           requestCapabilities: params.requestPreciseReferenceCapabilities,
           action: params.action,
@@ -60,10 +63,30 @@ class _PreciseReferencePanelState extends ConsumerState<PreciseReferencePanel> {
       ),
     );
     final references = view.references;
+    final cardsByGroup = <String?, List<Widget>>{};
+    final enabledByGroup = <String, int>{};
     _syncCardKeys(references);
-    final isExpanded = ref.watch(
+    for (final (index, reference) in references.indexed) {
+      final id = reference.groupId;
+      final groupId = view.groupNames.containsKey(id) ? id : null;
+      final cards = cardsByGroup.putIfAbsent(groupId, () => []);
+      cards.add(
+        _buildCard(
+          index,
+          reference,
+          view.capabilities,
+          view.requestCapabilities,
+          grouped: groupId != null,
+        ),
+      );
+      if (groupId != null && reference.enabled) {
+        enabledByGroup.update(groupId, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    final (isExpanded, collapsedGroupIds) = ref.watch(
       generationPanelExpansionProvider.select(
-        (value) => value.isExpanded(_panel),
+        (value) =>
+            (value.isExpanded(_panel), value.collapsedPreciseReferenceGroupIds),
       ),
     );
     final showBackground = references.isNotEmpty && !isExpanded;
@@ -94,7 +117,6 @@ class _PreciseReferencePanelState extends ConsumerState<PreciseReferencePanel> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const ThemedDivider(),
             if (showCost && inlineCost) ...[
               Text(
                 l10n.preciseRef_costHint,
@@ -117,22 +139,44 @@ class _PreciseReferencePanelState extends ConsumerState<PreciseReferencePanel> {
                   PreciseReferenceLimitException.maxReferences,
                 ),
               ),
-            Text(
-              l10n.preciseRef_description,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.6),
+            if (references.isEmpty && view.groupNames.isEmpty)
+              Text(
+                l10n.preciseRef_description,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ),
-            const SizedBox(height: 12),
-            for (final (index, reference) in references.indexed)
-              _buildCard(
-                index,
-                reference,
-                view.capabilities,
-                requestCapabilities,
+            if (cardsByGroup[null] case final List<Widget> ungrouped)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: sectionSurfaceColor(Theme.of(context).colorScheme),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: PreciseReferenceGrid(cards: ungrouped),
+                ),
               ),
+            for (final entry in view.groupNames.entries) ...[
+              if (cardsByGroup.containsKey(null) ||
+                  entry.key != view.groupNames.keys.first)
+                const SizedBox(height: 8),
+              PreciseReferenceGroupSection(
+                key: ValueKey(entry.key),
+                name: entry.value,
+                cards: cardsByGroup[entry.key] ?? const [],
+                enabledCount: enabledByGroup[entry.key] ?? 0,
+                isExpanded: !collapsedGroupIds.contains(entry.key),
+                onExpansionChanged: (expanded) => unawaited(
+                  ref
+                      .read(generationPanelExpansionProvider.notifier)
+                      .setPreciseReferenceGroupExpanded(entry.key, expanded),
+                ),
+                onToggle: (enabled) => ref
+                    .read(generationParamsNotifierProvider.notifier)
+                    .setPreciseReferenceGroupEnabled(entry.key, enabled),
+                onEdit: () => _editGroup(entry.key),
+              ),
+            ],
+            const SizedBox(height: 8),
             _buildPanelActions(
               canAdd: canAdd,
               hasReferences: references.isNotEmpty,
@@ -143,15 +187,39 @@ class _PreciseReferencePanelState extends ConsumerState<PreciseReferencePanel> {
     );
   }
 
+  Future<void> _editGroup([String? groupId]) async {
+    final result = await PreciseReferenceGroupDialog.show(
+      context,
+      params: ref.read(generationParamsNotifierProvider),
+      groupId: groupId,
+    );
+    if (result == null || !mounted) return;
+    final notifier = ref.read(generationParamsNotifierProvider.notifier);
+    if (result.name case final String name) {
+      notifier.savePreciseReferenceGroup(
+        groupId: groupId,
+        name: name,
+        members: result.members,
+      );
+    } else if (groupId != null) {
+      notifier.removePreciseReferenceGroup(groupId);
+      await ref
+          .read(generationPanelExpansionProvider.notifier)
+          .setPreciseReferenceGroupExpanded(groupId, true);
+    }
+  }
+
   Widget _buildCard(
     int index,
     PreciseReference reference,
     PreciseReferenceCapabilities capabilities,
-    PreciseReferenceCapabilities requestCapabilities,
-  ) {
+    PreciseReferenceCapabilities requestCapabilities, {
+    required bool grouped,
+  }) {
     return PreciseReferenceImageCard(
       key: _cardKeys[index],
       index: index,
+      grouped: grouped,
       reference: reference,
       capabilities: capabilities,
       outfitWillBeSkipped: !requestCapabilities.supportsOutfit,
@@ -259,8 +327,10 @@ class _PreciseReferencePanelState extends ConsumerState<PreciseReferencePanel> {
     final l10n = context.l10n;
     const minimumSize = Size(44, 44);
     final libraryButtonStyle = TextButton.styleFrom(minimumSize: minimumSize);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
       children: [
         _buildAddReferenceDropTarget(
           supportsPreciseReference: canAdd,
@@ -278,28 +348,25 @@ class _PreciseReferencePanelState extends ConsumerState<PreciseReferencePanel> {
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        OverflowBar(
-          spacing: 8,
-          overflowSpacing: 4,
-          alignment: MainAxisAlignment.center,
-          overflowAlignment: OverflowBarAlignment.center,
-          children: [
-            TextButton.icon(
-              key: const Key('precise-ref-panel-from-library'),
-              style: libraryButtonStyle,
-              onPressed: canAdd ? _importFromLibrary : null,
-              icon: const Icon(Icons.photo_library_outlined, size: 16),
-              label: Text(l10n.preciseRefLib_fromLibrary),
-            ),
-            TextButton.icon(
-              key: const Key('precise-ref-panel-save-to-library'),
-              style: libraryButtonStyle,
-              onPressed: hasReferences ? _saveReferencesToLibrary : null,
-              icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-              label: Text(l10n.preciseRefLib_saveCurrentToLibrary),
-            ),
-          ],
+        TextButton.icon(
+          key: const Key('precise-ref-panel-from-library'),
+          style: libraryButtonStyle,
+          onPressed: canAdd ? _importFromLibrary : null,
+          icon: const Icon(Icons.photo_library_outlined, size: 16),
+          label: Text(l10n.preciseRefLib_fromLibrary),
+        ),
+        TextButton.icon(
+          key: const Key('precise-ref-panel-save-to-library'),
+          style: libraryButtonStyle,
+          onPressed: hasReferences ? _saveReferencesToLibrary : null,
+          icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+          label: Text(l10n.preciseRefLib_saveCurrentToLibrary),
+        ),
+        TextButton.icon(
+          style: libraryButtonStyle,
+          onPressed: _editGroup,
+          icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+          label: Text(l10n.preciseRef_addGroup),
         ),
         if (hasReferences)
           TextButton.icon(

@@ -16317,6 +16317,48 @@ abstract class AppLocalizations {
   /// **'Remove'**
   String get preciseRef_remove;
 
+  /// No description provided for @preciseRef_addGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'New reference group'**
+  String get preciseRef_addGroup;
+
+  /// No description provided for @preciseRef_editGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit reference group'**
+  String get preciseRef_editGroup;
+
+  /// No description provided for @preciseRef_groupName.
+  ///
+  /// In en, this message translates to:
+  /// **'Group name'**
+  String get preciseRef_groupName;
+
+  /// No description provided for @preciseRef_groupMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Images in this group'**
+  String get preciseRef_groupMembers;
+
+  /// No description provided for @preciseRef_ungroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Ungroup'**
+  String get preciseRef_ungroup;
+
+  /// No description provided for @preciseRef_groupPartiallyEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Some references enabled'**
+  String get preciseRef_groupPartiallyEnabled;
+
+  /// No description provided for @preciseRef_groupEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit the group to add images.'**
+  String get preciseRef_groupEmpty;
+
   /// No description provided for @preciseRef_referenceType.
   ///
   /// In en, this message translates to:
@@ -29478,6 +29520,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Choose where it goes'**
   String get sendToHome_chooseTarget;
+
+  /// No description provided for @common_scrollToTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to top'**
+  String get common_scrollToTop;
 }
 
 class _AppLocalizationsDelegate

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/windowing/workspace_side_panel_contract.dart';
@@ -40,7 +41,9 @@ class _ShellPanelsOverlayState extends State<ShellPanelsOverlay> {
     debugLabel: 'shell-panel-focus-scope',
   );
   late ShellPanel _displayedPanel = widget.activePanel ?? ShellPanel.queue;
+  late bool _hasOpenedQueue = widget.activePanel == ShellPanel.queue;
   late bool _hasOpenedAgent = widget.activePanel == ShellPanel.agent;
+  late bool _panelOffstage = widget.activePanel == null;
 
   @override
   void dispose() {
@@ -58,6 +61,8 @@ class _ShellPanelsOverlayState extends State<ShellPanelsOverlay> {
     }
     if (activePanel != null) {
       _displayedPanel = activePanel;
+      _panelOffstage = false;
+      if (activePanel == ShellPanel.queue) _hasOpenedQueue = true;
       if (activePanel == ShellPanel.agent) _hasOpenedAgent = true;
       if (oldWidget.activePanel != activePanel) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -66,7 +71,24 @@ class _ShellPanelsOverlayState extends State<ShellPanelsOverlay> {
           }
         });
       }
+    } else if (oldWidget.activePanel != null &&
+        MediaQuery.disableAnimationsOf(context)) {
+      _panelOffstage = true;
     }
+  }
+
+  void _markOffstageAfterFade() {
+    if (!mounted || widget.activePanel != null || _panelOffstage) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.activePanel == null && !_panelOffstage) {
+          setState(() => _panelOffstage = true);
+        }
+      });
+      return;
+    }
+    setState(() => _panelOffstage = true);
   }
 
   @override
@@ -74,6 +96,7 @@ class _ShellPanelsOverlayState extends State<ShellPanelsOverlay> {
     final theme = Theme.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final isVisible = widget.activePanel != null;
+    final isOffstage = !isVisible && (_panelOffstage || reduceMotion);
     final showingAgent = _displayedPanel == ShellPanel.agent;
     final duration = reduceMotion ? Duration.zero : theme.appTheme.fastDuration;
     final motionCurve = theme.appTheme.standardCurve;
@@ -98,78 +121,93 @@ class _ShellPanelsOverlayState extends State<ShellPanelsOverlay> {
               opacity: isVisible ? 1 : 0,
               duration: duration,
               curve: motionCurve,
+              onEnd: reduceMotion ? null : _markOffstageAfterFade,
               child: ExcludeSemantics(
                 excluding: !isVisible,
                 child: IgnorePointer(
                   ignoring: !isVisible,
-                  child: Align(
-                    alignment: widget.desktop
-                        ? Alignment.centerRight
-                        : Alignment.bottomCenter,
-                    child: SizedBox(
-                      key: const ValueKey('shell-panel-surface'),
-                      width: widget.desktop
-                          ? showingAgent
-                                ? WorkspaceSidePanelContract.overlayWidth(
-                                    constraints.maxWidth,
-                                  )
-                                : 460.0
-                                      .clamp(0, constraints.maxWidth)
-                                      .toDouble()
-                          : constraints.maxWidth,
-                      height: widget.desktop
-                          ? constraints.maxHeight
-                          : constraints.maxHeight *
-                                (showingAgent ? 0.94 : 0.85),
-                      child: Material(
-                        color: showingAgent
-                            ? theme.colorScheme.surfaceContainerHigh
-                            : theme.scaffoldBackgroundColor,
-                        elevation: 18,
-                        shadowColor: theme.shadowColor.withValues(alpha: 0.28),
-                        borderRadius: widget.desktop
-                            ? const BorderRadius.horizontal(
-                                left: Radius.circular(18),
-                              )
-                            : const BorderRadius.vertical(
-                                top: Radius.circular(22),
-                              ),
-                        clipBehavior: Clip.antiAlias,
-                        child: SafeArea(
-                          top: false,
-                          child: FocusScope(
-                            node: _panelFocusScopeNode,
-                            canRequestFocus: isVisible,
-                            descendantsAreFocusable: isVisible,
-                            child: FocusTraversalGroup(
-                              child: IndexedStack(
-                                index: showingAgent ? 1 : 0,
-                                children: [
-                                  KeyedSubtree(
-                                    key: const ValueKey('queue-shell-panel'),
-                                    child: QueueManagementPage(
-                                      onClose: widget.onClose,
-                                      onQueueStarted: widget.onQueueStarted,
+                  child: Offstage(
+                    offstage: isOffstage,
+                    child: Align(
+                      alignment: widget.desktop
+                          ? Alignment.centerRight
+                          : Alignment.bottomCenter,
+                      child: SizedBox(
+                        key: const ValueKey('shell-panel-surface'),
+                        width: widget.desktop
+                            ? showingAgent
+                                  ? WorkspaceSidePanelContract.overlayWidth(
+                                      constraints.maxWidth,
+                                    )
+                                  : 460.0
+                                        .clamp(0, constraints.maxWidth)
+                                        .toDouble()
+                            : constraints.maxWidth,
+                        height: widget.desktop
+                            ? constraints.maxHeight
+                            : constraints.maxHeight *
+                                  (showingAgent ? 0.94 : 0.85),
+                        child: Material(
+                          color: showingAgent
+                              ? theme.colorScheme.surfaceContainerHigh
+                              : theme.scaffoldBackgroundColor,
+                          elevation: 18,
+                          shadowColor: theme.shadowColor.withValues(
+                            alpha: 0.28,
+                          ),
+                          borderRadius: widget.desktop
+                              ? const BorderRadius.horizontal(
+                                  left: Radius.circular(18),
+                                )
+                              : const BorderRadius.vertical(
+                                  top: Radius.circular(22),
+                                ),
+                          clipBehavior: Clip.antiAlias,
+                          child: SafeArea(
+                            top: false,
+                            child: FocusScope(
+                              node: _panelFocusScopeNode,
+                              canRequestFocus: isVisible,
+                              descendantsAreFocusable: isVisible,
+                              child: FocusTraversalGroup(
+                                child: IndexedStack(
+                                  index: showingAgent ? 1 : 0,
+                                  children: [
+                                    KeyedSubtree(
+                                      key: const ValueKey('queue-shell-panel'),
+                                      child: TickerMode(
+                                        enabled: isVisible && !showingAgent,
+                                        child: _hasOpenedQueue
+                                            ? QueueManagementPage(
+                                                onClose: widget.onClose,
+                                                onQueueStarted:
+                                                    widget.onQueueStarted,
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
                                     ),
-                                  ),
-                                  KeyedSubtree(
-                                    key: const ValueKey('agent-shell-panel'),
-                                    child: _hasOpenedAgent
-                                        ? AgentChatPanel(
-                                            key: const ValueKey(
-                                              'agent-drawer-chat-panel',
-                                            ),
-                                            fullScreen: !widget.desktop,
-                                            onClose: widget.onClose,
-                                            onOpenSettings:
-                                                widget.onOpenAgentSettings,
-                                            onPopOut: widget.desktop
-                                                ? widget.onPopOutAgent
-                                                : null,
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                ],
+                                    KeyedSubtree(
+                                      key: const ValueKey('agent-shell-panel'),
+                                      child: TickerMode(
+                                        enabled: isVisible && showingAgent,
+                                        child: _hasOpenedAgent
+                                            ? AgentChatPanel(
+                                                key: const ValueKey(
+                                                  'agent-drawer-chat-panel',
+                                                ),
+                                                fullScreen: !widget.desktop,
+                                                onClose: widget.onClose,
+                                                onOpenSettings:
+                                                    widget.onOpenAgentSettings,
+                                                onPopOut: widget.desktop
+                                                    ? widget.onPopOutAgent
+                                                    : null,
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

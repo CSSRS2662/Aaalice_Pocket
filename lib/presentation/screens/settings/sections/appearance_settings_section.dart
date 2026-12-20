@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/platform/platform_capabilities.dart';
 import '../../../../core/utils/app_locale.dart';
@@ -504,6 +507,7 @@ class _FontPickerContent extends ConsumerWidget {
               ),
               for (final font in groupEntry.value)
                 _FontPickerTile(
+                  key: ValueKey(font.key),
                   font: font,
                   selected: font == currentFont,
                   onTap: () => _selectFont(context, ref, font),
@@ -532,8 +536,9 @@ class _FontPickerContent extends ConsumerWidget {
   }
 }
 
-class _FontPickerTile extends StatelessWidget {
+class _FontPickerTile extends StatefulWidget {
   const _FontPickerTile({
+    super.key,
     required this.font,
     required this.selected,
     required this.onTap,
@@ -544,63 +549,72 @@ class _FontPickerTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_FontPickerTile> createState() => _FontPickerTileState();
+}
+
+class _FontPickerTileState extends State<_FontPickerTile> {
+  bool _previewFailed = false;
+  late final _previewFamily = _loadPreviewFamily();
+
+  String? _loadPreviewFamily() {
+    final font = widget.font;
+    if (font.source == FontSource.system) return font.fontFamily;
+
+    // google_fonts starts the font download inside getFont and reports
+    // asynchronous failures to the calling zone.
+    return runZonedGuarded<String?>(
+      () => GoogleFonts.getFont(font.fontFamily).fontFamily,
+      (_, _) {
+        if (mounted) setState(() => _previewFailed = true);
+      },
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final previewFamily = _previewFamily;
+    final foreground = widget.selected ? colors.onPrimaryContainer : null;
     return InkWell(
-      onTap: onTap,
+      onTap: widget.onTap,
       borderRadius: BorderRadius.circular(8),
       child: Ink(
         decoration: BoxDecoration(
-          color: selected ? colors.primaryContainer : null,
+          color: widget.selected ? colors.primaryContainer : null,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Radio<FontConfig>(value: font),
+              Radio<FontConfig>(value: widget.font),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  font.displayName,
-                  style: TextStyle(
-                    fontFamily: font.fontFamily.isEmpty
-                        ? null
-                        : font.fontFamily,
-                    fontSize: 16,
-                    color: selected ? colors.onPrimaryContainer : null,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.font.displayName,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: foreground,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _previewFailed
+                          ? context.l10n.common_previewLoadFailed
+                          : 'Aa Bb 0123 · 山水',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontFamily: _previewFailed ? null : previewFamily,
+                        fontWeight: FontWeight.w400,
+                        color: foreground ?? colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              if (font.source == FontSource.google)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.secondaryContainer,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    'Google',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: colors.onSecondaryContainer,
-                    ),
-                  ),
-                ),
-              if (selected)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 8),
-                  child: Icon(
-                    Icons.check,
-                    color: colors.onPrimaryContainer,
-                    size: 20,
-                  ),
-                ),
             ],
           ),
         ),

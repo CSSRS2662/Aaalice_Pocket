@@ -49,15 +49,24 @@ class GeneratedImageFileLink {
       throw StateError(l10n.localGallery_saveDirectoryNotSet);
     }
 
-    // 这份文件是这张图在图库里唯一的副本，与自动保存一样记下固定词使用记录。
+    // 这份文件是这张图在图库里唯一的副本，与自动保存一样记下固定词与分区记录；
+    // 若原图完整解析后缺少历史中已有的提示词，则用 current.metadata 补齐并保留原有参数。
     final saved = await ImageSaveUtils.saveResultImage(
       rootPath: rootPath,
       imageBytes: current.bytes,
       preserveOriginalBytes: current.preserveOriginalBytesOnSave,
       source: 'file-link',
+      expectedMetadata: current.metadata,
       fixedTagUsageSnapshot: current.fixedTagUsageSnapshot,
-      // 这里拿不到生成参数，缺元数据的字节只能原样保存。
-      rebuild: () async => current.bytes,
+      promptGroupSnapshot: current.metadata?.promptGroupSnapshot,
+      rebuild: () async {
+        final metadata = current.metadata;
+        if (metadata == null || !metadata.hasData) return current.bytes;
+        return ImageSaveUtils.supplementImageBytesWithMetadata(
+          imageBytes: current.bytes,
+          metadata: metadata,
+        );
+      },
       seed: await ImageSaveUtils.resolveSeed(
         metadata: current.metadata,
         bytes: current.bytes,

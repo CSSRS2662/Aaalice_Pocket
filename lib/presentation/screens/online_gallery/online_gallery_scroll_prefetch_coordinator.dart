@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/cache/gallery_image_request.dart';
 import '../../../core/cache/online_gallery_detail_coordinator.dart';
 import '../../../core/cache/online_gallery_preload_policy.dart';
+import '../../../core/platform/platform_capabilities.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../data/models/online_gallery/danbooru_post.dart';
 import '../../adaptive/window_size_class.dart';
@@ -590,32 +591,36 @@ class OnlineGalleryScrollPrefetchCoordinator {
         );
       }
     }
-    for (final entry in visible.take(12)) {
-      final item = entry.item;
-      if (item.isVideo ||
-          item.isAnimated ||
-          !item.mediaCapability.isFlutterImage ||
-          item.sourceId == GallerySourceId.aiTag) {
-        continue;
-      }
-      final sampleUrl = item.sampleUrl ?? item.largeFileUrl;
-      if (sampleUrl == null ||
-          sampleUrl.isEmpty ||
-          sampleUrl == item.previewUrl) {
-        continue;
-      }
-      sampleCount++;
-      unawaited(
-        controller.prefetchCoordinator.submit(
-          imageRequest(
-            item,
-            sampleUrl,
-            GalleryImageTier.sample,
-            entry.itemWidth,
+    // 移动端无鼠标悬停大图预览，停滑后跳过批量预下载 12 张 sample/largeFile 大图，
+    // 显著降低流量、闪存写入与解码耗电（点开详情时仍通过 interactiveDetail 优先加载）。
+    if (!PlatformCapabilities.operatingSystem.isMobile) {
+      for (final entry in visible.take(12)) {
+        final item = entry.item;
+        if (item.isVideo ||
+            item.isAnimated ||
+            !item.mediaCapability.isFlutterImage ||
+            item.sourceId == GallerySourceId.aiTag) {
+          continue;
+        }
+        final sampleUrl = item.sampleUrl ?? item.largeFileUrl;
+        if (sampleUrl == null ||
+            sampleUrl.isEmpty ||
+            sampleUrl == item.previewUrl) {
+          continue;
+        }
+        sampleCount++;
+        unawaited(
+          controller.prefetchCoordinator.submit(
+            imageRequest(
+              item,
+              sampleUrl,
+              GalleryImageTier.sample,
+              entry.itemWidth,
+            ),
+            priority: GalleryImagePriority.lookahead,
           ),
-          priority: GalleryImagePriority.lookahead,
-        ),
-      );
+        );
+      }
     }
     controller.prefetchCoordinator.retainThumbnailWindow(thumbnailWindow);
     if (kDebugMode) {

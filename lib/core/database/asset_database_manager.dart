@@ -86,30 +86,29 @@ class AssetDatabaseManager {
     required Map<String, Set<String>> requiredTables,
   }) async {
     final expectedHash = metadata['sha256'] as String;
+    final expectedSize = metadata['size'] as int;
+    final expectedSchemaVersion = metadata['schemaVersion'] as int?;
+    final expectedDataVersion = metadata['dataVersion'] as String?;
     final target = File(targetPath);
     final state = File('$targetPath.install.json');
     var existingUsable = false;
     if (await target.exists()) {
       try {
-        await _validateDatabase(
-          target.path,
-          requiredTables: requiredTables,
-          verifyIntegrity: false,
-        );
-        existingUsable = true;
-
-        final expectedSize = metadata['size'] as int;
+        // 先校验 .install.json 签名与版本，命中时仅执行一次数据库结构校验，
+        // 避免冷启动重复打开 SQLite 并跑两遍 schema/PRAGMA 查询。
         if (await _stateMatches(
           state,
           target: target,
           hash: expectedHash,
           size: expectedSize,
+          schemaVersion: expectedSchemaVersion,
+          dataVersion: expectedDataVersion,
         )) {
           await _validateDatabase(
             target.path,
             requiredTables: requiredTables,
-            expectedSchemaVersion: metadata['schemaVersion'] as int?,
-            expectedDataVersion: metadata['dataVersion'] as String?,
+            expectedSchemaVersion: expectedSchemaVersion,
+            expectedDataVersion: expectedDataVersion,
             verifyIntegrity: false,
           );
           return;
@@ -121,8 +120,8 @@ class AssetDatabaseManager {
           await _validateDatabase(
             target.path,
             requiredTables: requiredTables,
-            expectedSchemaVersion: metadata['schemaVersion'] as int?,
-            expectedDataVersion: metadata['dataVersion'] as String?,
+            expectedSchemaVersion: expectedSchemaVersion,
+            expectedDataVersion: expectedDataVersion,
           );
           await _writeInstallState(
             state,
@@ -132,6 +131,13 @@ class AssetDatabaseManager {
           );
           return;
         }
+
+        await _validateDatabase(
+          target.path,
+          requiredTables: requiredTables,
+          verifyIntegrity: false,
+        );
+        existingUsable = true;
       } catch (error) {
         AppLogger.w(
           'Existing $fileName is not usable and will be replaced: $error',
@@ -269,6 +275,8 @@ class AssetDatabaseManager {
     required File target,
     required String hash,
     required int size,
+    int? schemaVersion,
+    String? dataVersion,
   }) async {
     try {
       if (!await state.exists()) return false;
@@ -278,7 +286,9 @@ class AssetDatabaseManager {
       return data['sha256'] == hash &&
           data['size'] == size &&
           data['modifiedMillis'] == stat.modified.millisecondsSinceEpoch &&
-          stat.size == size;
+          stat.size == size &&
+          (schemaVersion == null || data['schemaVersion'] == schemaVersion) &&
+          (dataVersion == null || data['dataVersion'] == dataVersion);
     } catch (_) {
       return false;
     }

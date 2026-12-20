@@ -1,19 +1,35 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../core/utils/app_logger.dart';
 
 /// Bytes of history images that live in files rather than in memory.
 ///
-/// Holds the most recently used images up to [budgetBytes], so a long history
-/// does not keep every PNG in memory. [prefetch] reads ahead off the UI
+/// Holds the most recently used images up to [effectiveBudgetBytes], so a long
+/// history does not keep every PNG in memory. [prefetch] reads ahead off the UI
 /// thread; [read] is the synchronous fallback for an image nobody prefetched.
 abstract final class GeneratedImageFileCache {
   static const int budgetBytes = 96 * 1024 * 1024;
+  static const int mobileBudgetBytes = 32 * 1024 * 1024;
+  static const int _maxConcurrentPrefetchReads = 4;
+
+  @visibleForTesting
+  static int? budgetBytesOverride;
+
+  static int get effectiveBudgetBytes =>
+      budgetBytesOverride ??
+      ((Platform.isAndroid || Platform.isIOS)
+          ? mobileBudgetBytes
+          : budgetBytes);
 
   static final LinkedHashMap<String, Uint8List> _cache = LinkedHashMap();
   static final Map<String, Future<void>> _pending = {};
+  static final Queue<Completer<void>> _readWaiters = Queue();
+  static int _activePrefetchReads = 0;
   static int _size = 0;
 
   static Uint8List read(String path) {
@@ -31,15 +47,32 @@ abstract final class GeneratedImageFileCache {
   static Future<void> prefetch(Iterable<String> paths) => Future.wait([
     for (final path in paths)
       if (!_cache.containsKey(path))
-        _pending[path] ??= File(path)
-            .readAsBytes()
-            .then<void>((bytes) => _put(path, bytes))
-            .catchError((Object _) {})
-            // A block body: returning the removed future would wait on itself.
-            .whenComplete(() {
-              _pending.remove(path);
-            }),
+        _pending[path] ??= _prefetchSingle(path).whenComplete(() {
+          _pending.remove(path);
+        }),
   ]);
+
+  static Future<void> _prefetchSingle(String path) async {
+    if (_activePrefetchReads < _maxConcurrentPrefetchReads) {
+      _activePrefetchReads++;
+    } else {
+      final waiter = Completer<void>();
+      _readWaiters.add(waiter);
+      await waiter.future;
+    }
+    try {
+      if (_cache.containsKey(path)) return;
+      final bytes = await File(path).readAsBytes();
+      _put(path, bytes);
+    } catch (_) {
+    } finally {
+      if (_readWaiters.isNotEmpty) {
+        _readWaiters.removeFirst().complete();
+      } else {
+        _activePrefetchReads--;
+      }
+    }
+  }
 
   static bool isCached(String path) => _cache.containsKey(path);
 
@@ -87,7 +120,8 @@ abstract final class GeneratedImageFileCache {
     if (existing != null) return existing;
     _cache[path] = bytes;
     _size += bytes.length;
-    while (_size > budgetBytes && _cache.length > 1) {
+    final budget = effectiveBudgetBytes;
+    while (_size > budget && _cache.length > 1) {
       final oldest = _cache.keys.first;
       _size -= _cache.remove(oldest)!.length;
     }

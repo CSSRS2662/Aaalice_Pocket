@@ -22,6 +22,7 @@ void main() {
       supported: true,
       channel: channel,
       requestNotificationPermission: () async {},
+      progressUpdateInterval: const Duration(milliseconds: 300),
     );
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -153,6 +154,37 @@ void main() {
       final release = await service.acquire();
       await release();
       expect(calls, isEmpty);
+    },
+  );
+
+  test(
+    'default progress update interval throttles notifications to 1 second',
+    () async {
+      final updates = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'updateProgress') updates.add(call.arguments);
+        return null;
+      });
+      final defaultService = AndroidForegroundTaskService(
+        supported: true,
+        channel: channel,
+        requestNotificationPermission: () async {},
+      );
+      expect(
+        AndroidForegroundTaskService.defaultProgressUpdateInterval,
+        const Duration(seconds: 1),
+      );
+
+      final task = await defaultService.acquireGeneration();
+      task.update(current: 1, total: 2, progress: 0.2);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      expect(updates, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(updates, [
+        {'current': 1, 'total': 2, 'percent': 20, 'queue': false},
+      ]);
+      await task.release();
     },
   );
 }

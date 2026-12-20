@@ -335,6 +335,10 @@ class _Img2ImgUpscaleSectionState extends ConsumerState<Img2ImgUpscaleSection> {
                       task.previewImage!,
                       height: 120,
                       width: double.infinity,
+                      cacheHeight:
+                          (120 * MediaQuery.devicePixelRatioOf(context))
+                              .round()
+                              .clamp(1, 1024),
                       fit: BoxFit.contain,
                       gaplessPlayback: true,
                     ),

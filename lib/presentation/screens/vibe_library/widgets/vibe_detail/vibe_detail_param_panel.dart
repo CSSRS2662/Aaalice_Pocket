@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../../../../../data/models/vibe/vibe_library_entry.dart';
@@ -78,42 +76,35 @@ class VibeDetailParamPanel extends StatelessWidget {
             topLeft: Radius.circular(DesignTokens.radiusXl),
             bottomLeft: Radius.circular(DesignTokens.radiusXl),
           ),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: DesignTokens.glassBlurRadius,
-              sigmaY: DesignTokens.glassBlurRadius,
-            ),
-            child: Container(
-              color: theme.colorScheme.surface.withValues(
-                alpha: DesignTokens.glassOpacity,
-              ),
-              child: compactVerticalChrome
-                  ? ListView(
-                      children: [
-                        _buildTitleBar(context, theme, compact: true),
-                        Padding(
-                          padding: const EdgeInsets.all(DesignTokens.spacingMd),
+          // 统一使用半透明静谧实色面，避免 BackdropFilter 在移动 GPU 与 Windows 合成器上的开销与风险。
+          child: Container(
+            color: theme.colorScheme.surface.withValues(alpha: 0.94),
+            child: compactVerticalChrome
+                ? ListView(
+                    children: [
+                      _buildTitleBar(context, theme, compact: true),
+                      Padding(
+                        padding: const EdgeInsets.all(DesignTokens.spacingMd),
+                        child: _buildParameterContent(context, theme),
+                      ),
+                      _buildActionBar(context, theme, compact: true),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildTitleBar(context, theme, compact: false),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(
+                            DesignTokens.spacingMd,
+                          ),
                           child: _buildParameterContent(context, theme),
                         ),
-                        _buildActionBar(context, theme, compact: true),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildTitleBar(context, theme, compact: false),
-                        Flexible(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(
-                              DesignTokens.spacingMd,
-                            ),
-                            child: _buildParameterContent(context, theme),
-                          ),
-                        ),
-                        _buildActionBar(context, theme, compact: false),
-                      ],
-                    ),
-            ),
+                      ),
+                      _buildActionBar(context, theme, compact: false),
+                    ],
+                  ),
           ),
         );
       },

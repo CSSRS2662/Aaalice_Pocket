@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/platform/platform_capabilities.dart';
 import '../themes/core/layered_surface_style.dart';
 import '../themes/theme_extension.dart';
 import 'keyboard_settled_padding.dart';
@@ -124,10 +125,9 @@ class AdaptivePresenter {
       barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.4),
       builder: (sheetContext) {
         final viewInset = _activeRouteViewInsetBottom(sheetContext);
+        final insetDuration = _keyboardInsetDuration(sheetContext, motion);
         return AnimatedPadding(
-          duration: MediaQuery.disableAnimationsOf(sheetContext)
-              ? Duration.zero
-              : motion.fastDuration,
+          duration: insetDuration,
           curve: motion.standardCurve,
           padding: EdgeInsets.only(bottom: viewInset),
           child: expand
@@ -445,9 +445,7 @@ class _CenteredFormPanelState extends State<_CenteredFormPanel> {
     final motion = Theme.of(context).appTheme;
     final size = MediaQuery.sizeOf(context);
     return AnimatedPadding(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : motion.fastDuration,
+      duration: _keyboardInsetDuration(context, motion),
       curve: motion.standardCurve,
       padding: EdgeInsets.only(bottom: _activeRouteViewInsetBottom(context)),
       child: SafeArea(
@@ -481,6 +479,19 @@ class _CenteredFormPanelState extends State<_CenteredFormPanel> {
   }
 }
 
+/// Android 11+ 系统已经逐帧平滑推送 IME viewInsets，若再套非零时长 AnimatedPadding
+/// 会在键盘动画每帧重启控制器造成双重动画抖动；直接紧跟系统 inset 即可。
+Duration _keyboardInsetDuration(
+  BuildContext context,
+  AppThemeExtension motion,
+) {
+  if (MediaQuery.disableAnimationsOf(context) ||
+      PlatformCapabilities.current.isAndroid) {
+    return Duration.zero;
+  }
+  return motion.fastDuration;
+}
+
 Widget _keyboardInset(
   BuildContext context, {
   required bool animate,
@@ -489,9 +500,7 @@ Widget _keyboardInset(
 }) {
   if (!animate) return KeyboardSettledPadding(child: child);
   return AnimatedPadding(
-    duration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : motion.fastDuration,
+    duration: _keyboardInsetDuration(context, motion),
     curve: motion.standardCurve,
     padding: EdgeInsets.only(bottom: _activeRouteViewInsetBottom(context)),
     child: child,

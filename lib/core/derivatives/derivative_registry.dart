@@ -52,12 +52,14 @@ class DerivativeRegistry {
   DerivativeRegistry(this._storage, this._kind);
 
   static const _maxEntries = 500;
+  static final Map<String, ({String encoded, Map<String, Object?> decoded})>
+  _decodedCache = {};
 
   final LocalStorageService _storage;
   final DerivativeKind _kind;
 
   DerivativeLink? find(String outputPath) {
-    final entries = _read();
+    final entries = _readCached();
     final outputKey = _pathKey(outputPath);
     final value = entries[outputKey] ?? entries[outputPath];
     if (value is! Map) return null;
@@ -89,7 +91,7 @@ class DerivativeRegistry {
         outputKey == _pathKey(sourceValue)) {
       return;
     }
-    final entries = _read();
+    final entries = _readMutable();
     entries.remove(outputPath);
     entries[outputKey] = {
       'source': sourceValue,
@@ -105,7 +107,7 @@ class DerivativeRegistry {
     final oldKey = _pathKey(oldPath);
     final newKey = _pathKey(newPath);
     if (oldKey.isEmpty || newKey.isEmpty || oldKey == newKey) return;
-    final entries = _read();
+    final entries = _readMutable();
     var changed = false;
     final outputValue = entries.remove(oldKey) ?? entries.remove(oldPath);
     if (outputValue != null) {
@@ -129,7 +131,7 @@ class DerivativeRegistry {
   }
 
   Future<void> remove(String outputPath) async {
-    final entries = _read()
+    final entries = _readMutable()
       ..remove(outputPath)
       ..remove(_pathKey(outputPath));
     await _write(entries);
@@ -156,22 +158,34 @@ class DerivativeRegistry {
       bounded[entry.key] = value;
       if (bounded.length == _maxEntries) break;
     }
-    return _storage.setSetting(_kind.storageKey, jsonEncode(bounded));
+    final encoded = jsonEncode(bounded);
+    _decodedCache[_kind.storageKey] = (encoded: encoded, decoded: bounded);
+    return _storage.setSetting(_kind.storageKey, encoded);
   }
 
-  Map<String, Object?> _read() {
+  Map<String, Object?> _readCached() {
     final encoded = _storage.getSetting<Object?>(_kind.storageKey);
-    if (encoded is! String || encoded.isEmpty) return {};
+    if (encoded is! String || encoded.isEmpty) return const {};
+    final cached = _decodedCache[_kind.storageKey];
+    if (cached != null &&
+        (identical(cached.encoded, encoded) || cached.encoded == encoded)) {
+      return cached.decoded;
+    }
     try {
       final decoded = jsonDecode(encoded);
-      if (decoded is! Map) return {};
-      return Map<String, Object?>.from(decoded);
+      if (decoded is! Map) return const {};
+      final parsed = Map<String, Object?>.from(decoded);
+      _decodedCache[_kind.storageKey] = (encoded: encoded, decoded: parsed);
+      return parsed;
     } on FormatException {
-      return {};
+      return const {};
     } on TypeError {
-      return {};
+      return const {};
     }
   }
+
+  Map<String, Object?> _readMutable() =>
+      Map<String, Object?>.from(_readCached());
 
   String _pathKey(String path) {
     final normalized = _normalizedPath(path);

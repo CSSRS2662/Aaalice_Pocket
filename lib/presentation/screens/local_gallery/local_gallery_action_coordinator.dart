@@ -499,11 +499,28 @@ class LocalGalleryActionCoordinator {
     }
   }
 
+  NaiImageMetadata? _historyMetadataFor(String filePath) {
+    return findHistoryMetadataForGalleryPath(
+      _ref.read(imageGenerationNotifierProvider),
+      filePath,
+    );
+  }
+
+  Future<NaiImageMetadata?> _resolveRecordMetadata(LocalImageRecord record) {
+    return resolveLocalGalleryMetadata(
+      record,
+      historyMetadata: _historyMetadataFor(record.path),
+    );
+  }
+
   Future<void> showImageContextMenu(
     LocalImageRecord record,
     Offset position,
   ) async {
-    final metadata = record.metadata;
+    final metadata = mergeLocalGalleryMetadataWithFallback(
+      record.metadata?.upgradeFromRawJsonIfNeeded(),
+      fallback: _historyMetadataFor(record.path),
+    );
     final action = await LocalImageContextMenu.show(
       _context(),
       position: position,
@@ -549,8 +566,7 @@ class LocalGalleryActionCoordinator {
         await importImageMetadata(record);
       case LocalImageContextAction.reuseSeed:
         final seed =
-            (await resolveLocalGalleryMetadata(record) ?? availableMetadata)
-                ?.seed;
+            (await _resolveRecordMetadata(record) ?? availableMetadata)?.seed;
         if (_mounted()) reuseImageSeed(_context(), _ref, seed);
       case LocalImageContextAction.sendToImg2Img:
         await _sendToImg2Img(record);
@@ -807,7 +823,7 @@ class LocalGalleryActionCoordinator {
 
   Future<void> importImageMetadata(LocalImageRecord record) async {
     try {
-      final metadata = await resolveLocalGalleryMetadata(record);
+      final metadata = await _resolveRecordMetadata(record);
       if (!_mounted()) return;
       if (metadata == null) {
         AppToast.warning(
@@ -877,8 +893,7 @@ class LocalGalleryActionCoordinator {
       return;
     }
     try {
-      var metadata =
-          await resolveLocalGalleryMetadata(record) ?? record.metadata;
+      var metadata = await _resolveRecordMetadata(record) ?? record.metadata;
       if (metadata != null) {
         final fixedTags = _ref.read(fixedTagsNotifierProvider);
         metadata = matchMetadataFixedTags(
@@ -917,8 +932,7 @@ class LocalGalleryActionCoordinator {
     LocalImageRecord record,
     NaiImageMetadata? metadata,
   ) async {
-    final promptMetadata =
-        await resolveLocalGalleryMetadata(record) ?? metadata;
+    final promptMetadata = await _resolveRecordMetadata(record) ?? metadata;
     if (!_mounted()) return;
     if (promptMetadata?.fullPrompt.isNotEmpty != true) {
       AppToast.info(_context(), _context().l10n.toast_imageHasNoMetadata);
@@ -945,7 +959,7 @@ class LocalGalleryActionCoordinator {
     LocalImageRecord record,
     NaiImageMetadata? metadata,
   ) async {
-    final seedMetadata = await resolveLocalGalleryMetadata(record) ?? metadata;
+    final seedMetadata = await _resolveRecordMetadata(record) ?? metadata;
     if (!_mounted() || seedMetadata?.seed == null) return;
     await Clipboard.setData(ClipboardData(text: seedMetadata!.seed.toString()));
     if (_mounted()) {

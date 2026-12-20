@@ -6,7 +6,6 @@ import '../../../core/utils/localization_extension.dart';
 import '../../../data/models/image/image_params.dart';
 import '../../../data/models/user/user_subscription.dart';
 import '../../providers/cost_estimate_provider.dart';
-import '../../providers/generation/image_workflow_controller.dart';
 import '../../providers/image_generation_provider.dart';
 import '../../providers/subscription_provider.dart';
 
@@ -32,17 +31,15 @@ class OpusUsageChip extends ConsumerWidget {
             : null,
       ),
     );
-    final params = ref.watch(generationParamsNotifierProvider);
-    if (usage == null || !params.capabilities.hasOpusUsageLimit) {
+    final hasOpusUsageLimit = ref.watch(
+      generationParamsNotifierProvider.select(
+        (params) => params.capabilities.hasOpusUsageLimit,
+      ),
+    );
+    if (usage == null || !hasOpusUsageLimit) {
       return const SizedBox.shrink();
     }
-    final workflow = ref.watch(imageWorkflowControllerProvider);
-    final focusedMask = ref.watch(focusedInpaintMaskRequestSizeProvider);
-    final imageAnlas = opusUsageImageAnlas(
-      params,
-      workflow,
-      focusedMaskGeometry: focusedMask,
-    );
+    final imageAnlas = watchOpusUsageImageAnlas(ref);
 
     final theme = Theme.of(context);
     final l10n = context.l10n;

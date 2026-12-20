@@ -6,6 +6,7 @@ import '../../../core/cache/online_gallery_image_cache_manager.dart';
 import '../../../core/cache/online_gallery_prefetch_coordinator.dart';
 import '../../../data/models/online_gallery/gallery_item.dart';
 import '../../adaptive/window_size_class.dart';
+import '../common/zoomable_image_viewport.dart';
 
 class GalleryDetailController extends ChangeNotifier {
   GalleryDetailController({
@@ -24,6 +25,7 @@ class GalleryDetailController extends ChangeNotifier {
   late final PageController pageController;
   final ScrollController infoScrollController = ScrollController();
   final FocusNode keyboardFocusNode = FocusNode();
+  final _zoomControllers = <int, ImageZoomController>{};
 
   GalleryItem _item;
   GalleryDetail _detail;
@@ -42,6 +44,9 @@ class GalleryDetailController extends ChangeNotifier {
   GalleryMedia? get currentMedia =>
       media.isEmpty ? null : media[mediaIndex.clamp(0, media.length - 1)];
 
+  ImageZoomController zoomControllerFor(int index) =>
+      _zoomControllers.putIfAbsent(index, ImageZoomController.new);
+
   void update({
     required GalleryItem item,
     required GalleryDetail detail,
@@ -56,6 +61,7 @@ class GalleryDetailController extends ChangeNotifier {
     _item = item;
     _detail = detail;
     if (sameItem && sameMedia && sameFocus) return;
+    if (!sameItem || !sameMedia) _disposeZoomControllers();
     mediaIndex = _resolveInitialMediaIndex(item, detail);
     imageRevision++;
     _notifyChanged();
@@ -202,9 +208,17 @@ class GalleryDetailController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _disposeZoomControllers();
     pageController.dispose();
     infoScrollController.dispose();
     keyboardFocusNode.dispose();
     super.dispose();
+  }
+
+  void _disposeZoomControllers() {
+    for (final controller in _zoomControllers.values) {
+      controller.dispose();
+    }
+    _zoomControllers.clear();
   }
 }

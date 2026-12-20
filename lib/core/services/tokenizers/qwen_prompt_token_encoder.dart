@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
@@ -30,6 +31,8 @@ class QwenPromptTokenEncoder implements PromptTokenEncoder {
   final RegExp? _specialPattern;
   final bool _normalizeNfc;
 
+  static const int _pieceCountCacheLimit = 2048;
+
   final Map<String, int> _pieceCountCache = <String, int>{};
 
   static final Map<String, Future<QwenPromptTokenEncoder>> _instances =
@@ -39,7 +42,14 @@ class QwenPromptTokenEncoder implements PromptTokenEncoder {
 
   /// 按资产路径缓存实例，词表解析只做一次。
   static Future<QwenPromptTokenEncoder> load({required String assetPath}) {
-    return _instances.putIfAbsent(assetPath, () => _loadFromAsset(assetPath));
+    final existing = _instances[assetPath];
+    if (existing != null) return existing;
+    final future = _loadFromAsset(assetPath).catchError((Object error) {
+      _instances.remove(assetPath);
+      throw error;
+    });
+    _instances[assetPath] = future;
+    return future;
   }
 
   static Future<QwenPromptTokenEncoder> _loadFromAsset(String assetPath) async {
@@ -48,6 +58,14 @@ class QwenPromptTokenEncoder implements PromptTokenEncoder {
       data.offsetInBytes,
       data.lengthInBytes,
     );
+    final text = await Isolate.run(
+      () => utf8.decode(GZipCodec().decode(compressed)),
+    );
+    return _parse(text);
+  }
+
+  /// 从压缩资产字节直接构造，供后台分词 Isolate 使用。
+  static QwenPromptTokenEncoder fromCompressedBytes(Uint8List compressed) {
     final text = utf8.decode(GZipCodec().decode(compressed));
     return _parse(text);
   }
@@ -108,10 +126,16 @@ class QwenPromptTokenEncoder implements PromptTokenEncoder {
   }
 
   int _countPiece(String piece) {
-    final cached = _pieceCountCache[piece];
-    if (cached != null) return cached;
+    final cached = _pieceCountCache.remove(piece);
+    if (cached != null) {
+      _pieceCountCache[piece] = cached;
+      return cached;
+    }
 
     final count = _mergeCount(_toByteLevel(piece));
+    if (_pieceCountCache.length >= _pieceCountCacheLimit) {
+      _pieceCountCache.remove(_pieceCountCache.keys.first);
+    }
     _pieceCountCache[piece] = count;
     return count;
   }

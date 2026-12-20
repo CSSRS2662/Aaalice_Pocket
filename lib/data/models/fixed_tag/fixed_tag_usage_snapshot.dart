@@ -14,16 +14,23 @@ class FixedTagUsageSnapshot {
   factory FixedTagUsageSnapshot.capture(
     Iterable<FixedTagEntry> entries, {
     Set<String> claimedIds = const {},
+    List<FixedTagEntry> stylePrefixes = const [],
   }) {
+    final styleIds = stylePrefixes.map((entry) => entry.id).toSet();
     final enabled = entries.where((entry) => entry.enabled).toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final ordered = [
+      for (final style in stylePrefixes)
+        style.copyWith(position: FixedTagPosition.prefix),
+      ...enabled.where((entry) => !styleIds.contains(entry.id)),
+    ];
     return FixedTagUsageSnapshot(
       entries: [
-        for (var index = 0; index < enabled.length; index++)
+        for (final (index, entry) in ordered.indexed)
           FixedTagUsageEntry.fromFixedTag(
-            enabled[index],
+            entry,
             order: index,
-            claimed: claimedIds.contains(enabled[index].id),
+            claimed: claimedIds.contains(entry.id),
           ),
       ],
     );

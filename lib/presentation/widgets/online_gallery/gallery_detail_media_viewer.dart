@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../common/image_viewport_surface.dart';
+import '../common/zoomable_image_viewport.dart';
 import '../../../core/cache/gallery_image_request.dart';
 import '../../../core/cache/online_gallery_image_cache_manager.dart';
 import '../../../data/models/online_gallery/gallery_item.dart';
@@ -58,8 +59,11 @@ class GalleryDetailMediaViewer extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    PageView.builder(
+                    ZoomAwareImagePageView(
                       controller: controller.pageController,
+                      zoomController: controller.zoomControllerFor(
+                        viewModel.mediaIndex,
+                      ),
                       itemCount: viewModel.media.length,
                       onPageChanged: actions.mediaPageChanged,
                       itemBuilder: (context, index) => _mediaPage(
@@ -189,7 +193,10 @@ class GalleryDetailMediaViewer extends StatelessWidget {
     final imageUrl = capability.imageDisplayUrl;
     if (imageUrl.isEmpty) return _noImageState(theme);
 
-    return InteractiveViewer(
+    final zoomController = controller.zoomControllerFor(index);
+    return ZoomableImageViewport(
+      key: ObjectKey(zoomController),
+      controller: zoomController,
       minScale: 0.75,
       maxScale: 5,
       boundaryMargin: const EdgeInsets.all(40),

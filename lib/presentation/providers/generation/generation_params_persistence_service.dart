@@ -222,12 +222,17 @@ final class GenerationStateSnapshot {
   GenerationStateSnapshot({
     required List<VibeReference> vibeReferences,
     required List<PreciseReference> preciseReferences,
+    required Map<String, String> preciseReferenceGroupNames,
     required this.normalizeVibeStrength,
   }) : vibeReferences = List.unmodifiable(vibeReferences),
-       preciseReferences = List.unmodifiable(preciseReferences);
+       preciseReferences = List.unmodifiable(preciseReferences),
+       preciseReferenceGroupNames = Map.unmodifiable(
+         preciseReferenceGroupNames,
+       );
 
   final List<VibeReference> vibeReferences;
   final List<PreciseReference> preciseReferences;
+  final Map<String, String> preciseReferenceGroupNames;
   final bool normalizeVibeStrength;
 
   Map<String, Object?> toIsolateInput() => {
@@ -260,6 +265,7 @@ final class GenerationStateSnapshot {
             'strength': reference.strength,
             'fidelity': reference.fidelity,
             'enabled': reference.enabled,
+            if (reference.groupId != null) 'groupId': reference.groupId,
             'image': reference.image,
             'isNormalizedPng': NAIApiUtils.isKnownNormalizedPreciseReferencePng(
               reference.image,
@@ -267,6 +273,7 @@ final class GenerationStateSnapshot {
           },
         )
         .toList(growable: false),
+    'preciseReferenceGroupNames': preciseReferenceGroupNames,
     'normalizeVibeStrength': normalizeVibeStrength,
     'savedAt': DateTime.now().toIso8601String(),
   };
@@ -276,6 +283,7 @@ final class GenerationStateRestoreResult {
   const GenerationStateRestoreResult({
     required this.vibeReferences,
     required this.preciseReferences,
+    required this.preciseReferenceGroupNames,
     required this.normalizeVibeStrength,
     required this.shouldApply,
     required this.shouldRewrite,
@@ -285,6 +293,7 @@ final class GenerationStateRestoreResult {
   const GenerationStateRestoreResult.empty()
     : vibeReferences = const [],
       preciseReferences = const [],
+      preciseReferenceGroupNames = const {},
       normalizeVibeStrength = true,
       shouldApply = false,
       shouldRewrite = false,
@@ -293,6 +302,7 @@ final class GenerationStateRestoreResult {
   const GenerationStateRestoreResult.failed()
     : vibeReferences = const [],
       preciseReferences = const [],
+      preciseReferenceGroupNames = const {},
       normalizeVibeStrength = true,
       shouldApply = false,
       shouldRewrite = false,
@@ -328,6 +338,9 @@ final class GenerationStateRestoreResult {
     }
 
     final precise = <PreciseReference>[];
+    final groupNames = Map<String, String>.from(
+      data['preciseReferenceGroupNames'] as Map? ?? const {},
+    );
     for (final raw in data['preciseReferences'] as List? ?? const []) {
       if (raw is! Map) continue;
       final value = Map<String, Object?>.from(raw);
@@ -346,6 +359,9 @@ final class GenerationStateRestoreResult {
           strength: (value['strength'] as num?)?.toDouble() ?? 1.0,
           fidelity: (value['fidelity'] as num?)?.toDouble() ?? 1.0,
           enabled: value['enabled'] as bool? ?? true,
+          groupId: groupNames.containsKey(value['groupId'])
+              ? value['groupId'] as String
+              : null,
         ),
       );
     }
@@ -353,6 +369,7 @@ final class GenerationStateRestoreResult {
     return GenerationStateRestoreResult(
       vibeReferences: List.unmodifiable(vibes.take(16)),
       preciseReferences: List.unmodifiable(precise),
+      preciseReferenceGroupNames: Map.unmodifiable(groupNames),
       normalizeVibeStrength: data['normalizeVibeStrength'] as bool? ?? true,
       shouldApply: true,
       shouldRewrite: true,
@@ -362,6 +379,7 @@ final class GenerationStateRestoreResult {
 
   final List<VibeReference> vibeReferences;
   final List<PreciseReference> preciseReferences;
+  final Map<String, String> preciseReferenceGroupNames;
   final bool normalizeVibeStrength;
   final bool shouldApply;
   final bool shouldRewrite;
@@ -406,6 +424,7 @@ Uint8List _encodeStateJson(Map<String, Object?> input) {
           'strength': raw['strength'],
           'fidelity': raw['fidelity'],
           'enabled': raw['enabled'] as bool? ?? true,
+          if (raw['groupId'] != null) 'groupId': raw['groupId'],
           'imageBase64': image == null ? null : base64Encode(image),
           'isNormalizedPng': raw['isNormalizedPng'] as bool? ?? false,
         };
@@ -416,6 +435,7 @@ Uint8List _encodeStateJson(Map<String, Object?> input) {
     'schemaVersion': input['schemaVersion'],
     'vibeReferences': vibes,
     'preciseReferences': precise,
+    'preciseReferenceGroupNames': input['preciseReferenceGroupNames'],
     'normalizeVibeStrength': input['normalizeVibeStrength'] as bool? ?? true,
     'savedAt': input['savedAt'],
   });
@@ -474,6 +494,7 @@ Map<String, Object?> _decodeStateJson(String source) {
       'strength': (value['strength'] as num?)?.toDouble() ?? 1.0,
       'fidelity': (value['fidelity'] as num?)?.toDouble() ?? 1.0,
       'enabled': value['enabled'] as bool? ?? true,
+      'groupId': value['groupId'],
       'image': image,
       'isNormalizedPng': value['isNormalizedPng'] as bool? ?? false,
     });
@@ -481,6 +502,16 @@ Map<String, Object?> _decodeStateJson(String source) {
   return {
     'vibeReferences': vibes,
     'preciseReferences': precise,
+    'preciseReferenceGroupNames': {
+      if (raw['preciseReferenceGroupNames']
+          case final Map<Object?, Object?> names)
+        for (final entry in names.entries)
+          if (entry case MapEntry(
+            key: final String id,
+            value: final String name,
+          ))
+            id: name,
+    },
     'normalizeVibeStrength': raw['normalizeVibeStrength'] as bool? ?? true,
   };
 }

@@ -212,8 +212,11 @@ class AgentChatMarkdownImage extends StatelessWidget {
 
   Widget _dataImage(BuildContext context) {
     try {
+      final cacheWidth =
+          (320 * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
       return Image.memory(
         dataBytes ?? uri.data!.contentAsBytes(),
+        cacheWidth: cacheWidth,
         fit: BoxFit.contain,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
@@ -226,11 +229,14 @@ class AgentChatMarkdownImage extends StatelessWidget {
 
   Widget _fileImage(BuildContext context, String scheme) {
     try {
+      final cacheWidth =
+          (320 * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
       final file = scheme == 'file'
           ? File.fromUri(uri)
           : File(uri.toFilePath(windows: Platform.isWindows));
       return Image.file(
         file,
+        cacheWidth: cacheWidth,
         fit: BoxFit.contain,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,

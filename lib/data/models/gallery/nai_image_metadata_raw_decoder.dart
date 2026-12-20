@@ -92,17 +92,17 @@ class NaiImageMetadataRawDecoder {
       );
     }
 
-    // 安全获取字段值
+    // 安全获取字段值：顶层 prompt / uc 缺失或为空时回退到 V4/V5 结构化 base_caption
     String rawPrompt = '';
     try {
-      rawPrompt = commentData['prompt'] as String? ?? '';
+      rawPrompt = extractPromptText(commentData);
     } catch (e) {
       PortableLogger.d('Failed to parse prompt field: $e', 'NaiImageMetadata');
     }
 
     String negativePrompt = '';
     try {
-      negativePrompt = commentData['uc'] as String? ?? '';
+      negativePrompt = extractNegativePromptText(commentData);
     } catch (e) {
       PortableLogger.d(
         'Failed to parse negative prompt field: $e',
@@ -225,6 +225,66 @@ class NaiImageMetadataRawDecoder {
         originalPrompt: rawPrompt,
       );
     }
+  }
+
+  /// 提取正向提示词：顶层 `prompt` 缺失或为空时回退到 `v4_prompt.caption.base_caption`。
+  static String extractPromptText(Map<String, dynamic> commentData) =>
+      _extractPromptField(
+        commentData,
+        topLevelKey: 'prompt',
+        structuredSectionKey: 'v4_prompt',
+      );
+
+  /// 提取负向提示词：顶层 `uc` 缺失或为空时回退到 `v4_negative_prompt.caption.base_caption`。
+  static String extractNegativePromptText(Map<String, dynamic> commentData) =>
+      _extractPromptField(
+        commentData,
+        topLevelKey: 'uc',
+        structuredSectionKey: 'v4_negative_prompt',
+      );
+
+  /// 是否包含 V4/V5 结构化提示词段（`v4_prompt` / `v4_negative_prompt`）。
+  static bool hasStructuredPromptSection(Map<String, dynamic> commentData) =>
+      _hasStructuredCaption(commentData, 'v4_prompt') ||
+      _hasStructuredCaption(commentData, 'v4_negative_prompt');
+
+  static bool _hasStructuredCaption(
+    Map<String, dynamic> commentData,
+    String sectionKey,
+  ) {
+    final section = commentData[sectionKey];
+    if (section is! Map) return false;
+    final caption = section['caption'];
+    if (caption is! Map) return false;
+    return caption.containsKey('base_caption') ||
+        caption.containsKey('char_captions');
+  }
+
+  static String _extractPromptField(
+    Map<String, dynamic> commentData, {
+    required String topLevelKey,
+    required String structuredSectionKey,
+  }) {
+    String? fallback;
+    final topLevel = commentData[topLevelKey];
+    if (topLevel is String) {
+      if (topLevel.trim().isNotEmpty) return topLevel;
+      fallback = topLevel;
+    }
+
+    final section = commentData[structuredSectionKey];
+    if (section is Map) {
+      final caption = section['caption'];
+      if (caption is Map) {
+        final baseCaption = caption['base_caption'];
+        if (baseCaption is String) {
+          if (baseCaption.trim().isNotEmpty) return baseCaption;
+          fallback ??= baseCaption;
+        }
+      }
+    }
+
+    return fallback ?? '';
   }
 
   /// 安全获取字符串字段
@@ -442,16 +502,16 @@ class NaiImageMetadataRawDecoder {
     final infos = <NaiCharacterPromptFields>[];
 
     final v4Prompt = commentData['v4_prompt'];
-    if (v4Prompt is! Map<String, dynamic>) return (prompts, negPrompts, infos);
+    if (v4Prompt is! Map) return (prompts, negPrompts, infos);
 
     final caption = v4Prompt['caption'];
-    if (caption is! Map<String, dynamic>) return (prompts, negPrompts, infos);
+    if (caption is! Map) return (prompts, negPrompts, infos);
 
     final charCaptions = caption['char_captions'];
     if (charCaptions is! List) return (prompts, negPrompts, infos);
 
     for (final char in charCaptions) {
-      if (char is! Map<String, dynamic>) continue;
+      if (char is! Map) continue;
       final prompt = char['char_caption'] as String? ?? '';
       final center = _extractFirstCenter(char['centers']);
       prompts.add(prompt);
@@ -467,14 +527,14 @@ class NaiImageMetadataRawDecoder {
 
     // 提取负向提示词
     final v4NegPrompt = commentData['v4_negative_prompt'];
-    if (v4NegPrompt is Map<String, dynamic>) {
+    if (v4NegPrompt is Map) {
       final negCaption = v4NegPrompt['caption'];
-      if (negCaption is Map<String, dynamic>) {
+      if (negCaption is Map) {
         final negCharCaptions = negCaption['char_captions'];
         if (negCharCaptions is List) {
           for (var i = 0; i < negCharCaptions.length; i++) {
             final char = negCharCaptions[i];
-            if (char is! Map<String, dynamic>) continue;
+            if (char is! Map) continue;
             final negPrompt = char['char_caption'] as String? ?? '';
             negPrompts.add(negPrompt);
             if (i < infos.length) {

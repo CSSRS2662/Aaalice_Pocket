@@ -37,6 +37,7 @@ class MobileGenerationShell extends StatelessWidget {
         data: data,
         body: Stack(
           key: const ValueKey('generation-mobile-primary-workspaces'),
+          fit: StackFit.expand,
           children: [
             MobileGenerationWorkspace(
               controller: controller,

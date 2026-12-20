@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/storage/local_storage_service.dart';
 import '../../core/utils/localization_extension.dart';
 import '../../data/models/gallery/nai_image_metadata.dart';
 import '../../data/models/metadata/metadata_import_options.dart';
@@ -15,6 +16,7 @@ import '../utils/metadata_import_coordinator.dart';
 import '../utils/prompt_preset_import_utils.dart' show ProviderReader;
 import '../widgets/common/app_toast.dart';
 import '../widgets/metadata/metadata_import_dialog.dart';
+import 'image_generation_reuse_preferences.dart';
 
 enum ImageMetadataImportResult {
   cancelled,
@@ -96,6 +98,9 @@ class ImageMetadataImportWorkflow {
             context,
             metadata: resolvedMetadata,
             fixedTagResolution: resolution,
+            preferences: ImageGenerationReusePreferences(
+              read(localStorageServiceProvider),
+            ),
           )
         : await _optionsPicker(context, resolvedMetadata);
     if (options == null || !context.mounted) {

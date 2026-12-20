@@ -13,9 +13,13 @@ class ImageCardInlineActions extends StatelessWidget {
     super.key,
     required this.actions,
     this.direction = Axis.horizontal,
+    this.buttonSize = const Size.square(48),
+    this.showDividers = false,
   });
   final List<ImageCardAction> actions;
   final Axis direction;
+  final Size buttonSize;
+  final bool showDividers;
 
   @override
   Widget build(BuildContext context) => ImageCardActionRegion(
@@ -24,9 +28,18 @@ class ImageCardInlineActions extends StatelessWidget {
       direction: direction,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final action in bound.where((action) => action.visible))
-          SizedBox.square(
-            dimension: 48,
+        for (final (index, action)
+            in bound.where((action) => action.visible).indexed) ...[
+          if (showDividers && index > 0)
+            SizedBox(
+              width: 1,
+              height: 14,
+              child: ColoredBox(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+          SizedBox.fromSize(
+            size: buttonSize,
             child: IconButton(
               key: action.key,
               tooltip: action.label,
@@ -46,6 +59,7 @@ class ImageCardInlineActions extends StatelessWidget {
                   : Icon(action.icon, size: 18, color: action.iconColor),
             ),
           ),
+        ],
       ],
     ),
   );

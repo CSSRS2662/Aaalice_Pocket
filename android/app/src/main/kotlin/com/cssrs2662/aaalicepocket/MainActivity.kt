@@ -18,9 +18,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Fastest mode from the first frame; Dart turns it off if the user
-        // chose to follow the system rate.
-        displayRefreshRate?.apply(true)
+        // Follow the system's adaptive / LTPO refresh rate by default.
+        // Dart requests the fastest mode only when the user explicitly turns on
+        // the High Refresh Rate setting.
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

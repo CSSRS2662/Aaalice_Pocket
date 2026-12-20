@@ -23,6 +23,7 @@ class FixedTagChip extends StatefulWidget {
     required this.onShowDetails,
     this.linkCount = 0,
     this.recent = false,
+    this.styleRank,
   });
 
   final FixedTagEntry entry;
@@ -32,6 +33,7 @@ class FixedTagChip extends StatefulWidget {
   /// Linked tags switch together, so the chip marks that a tap affects more.
   final int linkCount;
   final bool recent;
+  final int? styleRank;
 
   static const gridPadding = 12.0;
 
@@ -107,6 +109,32 @@ class _FixedTagChipState extends State<FixedTagChip> {
     final markers = _markers(context);
     final linked = widget.linkCount > 0;
     final showMarkers = markers.isNotEmpty || linked;
+    final styleRank = widget.styleRank;
+    final content = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          entry.displayName,
+          maxLines: showMarkers ? 1 : 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            height: _nameLineHeight,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? colors.onPrimaryContainer : colors.onSurface,
+          ),
+        ),
+        if (showMarkers)
+          _MarkersLine(
+            entryId: entry.id,
+            labels: markers,
+            linked: linked,
+            color: selected
+                ? colors.onPrimaryContainer.withValues(alpha: 0.72)
+                : colors.onSurfaceVariant,
+          ),
+      ],
+    );
     return Semantics(
       selected: selected,
       child: Material(
@@ -139,33 +167,16 @@ class _FixedTagChipState extends State<FixedTagChip> {
               border: Border.all(color: borderColor, width: 1.5),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  entry.displayName,
-                  maxLines: showMarkers ? 1 : 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    height: _nameLineHeight,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? colors.onPrimaryContainer
-                        : colors.onSurface,
+            child: styleRank == null
+                ? content
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: content),
+                      const SizedBox(width: 4),
+                      FixedTagRankBadge(rank: styleRank),
+                    ],
                   ),
-                ),
-                if (showMarkers)
-                  _MarkersLine(
-                    entryId: entry.id,
-                    labels: markers,
-                    linked: linked,
-                    color: selected
-                        ? colors.onPrimaryContainer.withValues(alpha: 0.72)
-                        : colors.onSurfaceVariant,
-                  ),
-              ],
-            ),
           ),
         ),
       ),
@@ -176,7 +187,7 @@ class _FixedTagChipState extends State<FixedTagChip> {
   List<String> _markers(BuildContext context) {
     final entry = widget.entry;
     return [
-      if (entry.position == FixedTagPosition.suffix)
+      if (widget.styleRank == null && entry.position == FixedTagPosition.suffix)
         context.l10n.fixedTags_suffix,
       if ((entry.weight - 1).abs() > 0.001) '×${_weightLabel(entry.weight)}',
     ];
@@ -187,6 +198,26 @@ class _FixedTagChipState extends State<FixedTagChip> {
     return fixed
         .replaceFirst(RegExp(r'0+$'), '')
         .replaceFirst(RegExp(r'\.$'), '');
+  }
+}
+
+class FixedTagRankBadge extends StatelessWidget {
+  const FixedTagRankBadge({super.key, required this.rank});
+
+  final int rank;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.5,
+      child: Badge(
+        label: Text('$rank'),
+        backgroundColor: colors.primary,
+        textColor: colors.onPrimary,
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+      ),
+    );
   }
 }
 

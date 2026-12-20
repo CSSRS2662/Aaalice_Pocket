@@ -10,6 +10,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:image/image.dart' as img;
 import 'package:mocktail/mocktail.dart';
 import 'package:nai_launcher/core/constants/api_constants.dart';
+import 'package:nai_launcher/core/network/nai_api_endpoint.dart';
+import 'package:nai_launcher/core/network/request_builders/nai_image_request_builder.dart';
 import 'package:nai_launcher/core/utils/image_save_utils.dart';
 import 'package:nai_launcher/core/constants/storage_keys.dart';
 import 'package:nai_launcher/core/services/character_conversion_service.dart';
@@ -27,6 +29,7 @@ import 'package:nai_launcher/data/models/gallery/nai_image_metadata.dart';
 import 'package:nai_launcher/data/services/metadata/unified_metadata_parser.dart';
 import 'package:nai_launcher/data/models/image/image_params.dart';
 import 'package:nai_launcher/data/models/image/image_stream_chunk.dart';
+import 'package:nai_launcher/data/models/tag_library/tag_library_category.dart';
 import 'package:nai_launcher/data/models/user/user_subscription.dart';
 import 'package:nai_launcher/data/models/vibe/vibe_reference.dart';
 import 'package:nai_launcher/data/services/auth_provider.dart';
@@ -35,6 +38,7 @@ import 'package:nai_launcher/presentation/providers/image_generation_provider.da
 import 'package:nai_launcher/presentation/providers/image_save_settings_provider.dart';
 import 'package:nai_launcher/presentation/providers/local_gallery_provider.dart';
 import 'package:nai_launcher/presentation/providers/subscription_provider.dart';
+import 'package:nai_launcher/presentation/providers/third_party_wallet_balance_provider.dart';
 import 'package:nai_launcher/presentation/providers/system_album_provider.dart';
 import 'package:nai_launcher/presentation/providers/notification_settings_provider.dart';
 
@@ -384,7 +388,7 @@ void main() {
     );
 
     test(
-      'generate applies positive and negative fixed tags before request',
+      'generate puts ranked style tags first in the request payload',
       () async {
         final mockApiService = MockNAIImageGenerationApiService();
         ImageParams? capturedParams;
@@ -410,6 +414,11 @@ void main() {
           ),
         ).thenAnswer((_) => const Stream.empty());
 
+        final style = TagLibraryCategory.create(name: '风格');
+        await Hive.box(StorageKeys.settingsBox).put(
+          StorageKeys.tagLibraryCategoriesData,
+          jsonEncode([style.toJson()]),
+        );
         final fixedEntries = [
           FixedTagEntry.create(
             name: 'positive-prefix',
@@ -437,6 +446,19 @@ void main() {
             promptType: FixedTagPromptType.negative,
             sortOrder: 3,
           ),
+          FixedTagEntry.create(
+            name: 'later style',
+            content: 'watercolor',
+            position: FixedTagPosition.suffix,
+            categoryId: style.id,
+            sortOrder: 4,
+          ).copyWith(activationOrder: 2),
+          FixedTagEntry.create(
+            name: 'earlier style',
+            content: 'ink painting',
+            categoryId: style.id,
+            sortOrder: 5,
+          ).copyWith(activationOrder: 1),
         ];
         await Hive.box(StorageKeys.settingsBox).put(
           StorageKeys.fixedTagsData,
@@ -461,7 +483,11 @@ void main() {
 
         final params = container
             .read(generationParamsNotifierProvider)
-            .copyWith(prompt: '1girl', negativePrompt: 'bad hands');
+            .copyWith(
+              model: ImageModels.animeDiffusionV5Full,
+              prompt: '1girl',
+              negativePrompt: 'bad hands',
+            );
         await container
             .read(imageGenerationNotifierProvider.notifier)
             .generate(params);
@@ -469,11 +495,26 @@ void main() {
         expect(capturedParams, isNotNull);
         expect(
           capturedParams!.prompt,
-          equals('masterpiece, 1girl, cinematic lighting'),
+          equals(
+            'ink painting, watercolor, masterpiece, 1girl, cinematic lighting',
+          ),
         );
         expect(
           capturedParams!.negativePrompt,
           equals('bad anatomy, bad hands, text'),
+        );
+        final request = await NAIImageRequestBuilder(
+          params: capturedParams!,
+          encodeVibe: (_, {required model, informationExtracted = 1.0}) async =>
+              '',
+        ).build(sampler: capturedParams!.sampler);
+        expect(
+          request.requestData['input'],
+          startsWith('ink painting, watercolor, masterpiece, 1girl,'),
+        );
+        expect(
+          request.requestParameters['v4_prompt']['caption']['base_caption'],
+          request.requestData['input'],
         );
         final subscriptionNotifier =
             container.read(subscriptionNotifierProvider.notifier)
@@ -704,13 +745,14 @@ void main() {
     }
 
     test(
-      'imagesPerRequest sends multi-sample requests without comparison sources',
+      'multi-sample generation refreshes the third-party wallet after each request',
       () async {
         final mockApiService = MockNAIImageGenerationApiService();
         final firstImage = _validImageBytes(width: 512, height: 768);
         final secondImage = _validImageBytes(width: 512, height: 768);
         final thirdImage = _validImageBytes(width: 512, height: 768);
         final requestSampleCounts = <int>[];
+        final walletRefreshes = <int>[];
 
         when(
           () => mockApiService.generateImage(
@@ -752,6 +794,16 @@ void main() {
         container.dispose();
         container = _createAuthenticatedContainer(
           overrides: [
+            thirdPartyWalletEndpointProvider.overrideWithValue(
+              const NaiApiEndpointConfig(
+                mainBaseUrl: 'https://example.test/v1',
+                imageBaseUrl: 'https://example.test/v1',
+              ),
+            ),
+            thirdPartyWalletBalanceProvider.overrideWith((ref) async {
+              walletRefreshes.add(requestSampleCounts.length);
+              return '0.27';
+            }),
             naiImageGenerationApiServiceProvider.overrideWithValue(
               mockApiService,
             ),
@@ -784,6 +836,7 @@ void main() {
 
         final state = container.read(imageGenerationNotifierProvider);
         expect(requestSampleCounts, equals([3, 3]));
+        expect(walletRefreshes, equals([1, 2]));
         expect(state.status, GenerationStatus.completed);
         expect(state.currentImages, hasLength(6));
         expect(state.displayImages, hasLength(6));

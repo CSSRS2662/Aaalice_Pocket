@@ -70,6 +70,10 @@ class AliasParser {
 
   static final RegExp _wordCharacter = RegExp(r'[A-Za-z0-9_]');
   static final RegExp _listPrefix = RegExp(r'^\s*(?:random|weighted):');
+  static final RegExp _heartTag = RegExp(
+    r'/?3(?:_[a-z0-9_]*)?(?=\s*(?:[,}\]\)]|::|$))',
+    caseSensitive: false,
+  );
 
   /// `<` 是否只是颜文字标签的结尾（`>_<`、`>o<`、`:<`、`;<`）：
   /// 它紧跟在标签字符之后。`1.2::<名称>` 的双冒号是权重语法，不算。
@@ -81,6 +85,9 @@ class AliasParser {
     if (index == 0) return false;
     final previous = text[index - 1];
     if (previous == ':') return index < 2 || text[index - 2] != ':';
+    if (previous == '>') {
+      return index == 1 || ', \t\n\r{[('.contains(text[index - 2]);
+    }
     return previous == ';' || _wordCharacter.hasMatch(previous);
   }
 
@@ -181,6 +188,11 @@ class AliasParser {
     if (openBracketPos == -1) return (false, '', -1);
     // 颜文字结尾的 < 不开启别名，否则它之后的整行都会被当作在输入词库名
     if (_closesEmoticon(text, openBracketPos)) return (false, '', -1);
+    // A tag such as <3 or <3_eye can end without a closing angle bracket.
+    // A closed reference such as <3_eye> still takes the alias path.
+    if (_heartTag.matchAsPrefix(text, openBracketPos + 1) != null) {
+      return (false, '', -1);
+    }
 
     // 检查 < 和光标之间是否有 >
     final textBetween = text.substring(openBracketPos, effectiveCursor);

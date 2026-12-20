@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../database/asset_database_manager.dart';
@@ -30,9 +32,20 @@ class TagCatalogRepository implements CompletionSource {
 
   Database? _database;
   Future<Database>? _opening;
+  static const int _maxTypedCategoryCountCacheEntries = 128;
+  final LinkedHashMap<String, Map<TagCategory, int>> _typedCategoryCountsCache =
+      LinkedHashMap();
 
   static final RegExp _whitespace = RegExp(r'\s+');
   static final RegExp _nonAlphanumeric = RegExp(r'[^a-z0-9]+');
+  static const _literalPrefixMatches = r'''
+    SELECT t.name AS term, 0 AS kind, t.id, t.name, t.category, t.post_count
+    FROM tags t WHERE t.name LIKE ? ESCAPE '\'
+    UNION ALL
+    SELECT a.alias AS term, 1 AS kind, t.id, t.name, t.category, t.post_count
+    FROM aliases a JOIN tags t ON t.id = a.tag_id
+    WHERE a.alias LIKE ? ESCAPE '\'
+    ''';
 
   Future<void> initialize() async {
     if (_database != null) return;
@@ -66,6 +79,7 @@ class TagCatalogRepository implements CompletionSource {
     final categoryClause = categoryValues.isEmpty
         ? ''
         : 'AND t.category IN (${List.filled(categoryValues.length, '?').join(',')})';
+    final fetchLimit = (requestedLimit * 5).clamp(20, 500000);
     final List<Map<String, Object?>> rows;
     if (normalized.isEmpty) {
       rows = await _database!.rawQuery(
@@ -77,6 +91,18 @@ class TagCatalogRepository implements CompletionSource {
         LIMIT ?
         ''',
         [...categoryValues, requestedLimit],
+      );
+    } else if (query.usesLiteralTagMatching) {
+      final pattern = '${_escapeLike(normalized)}%';
+      rows = await _database!.rawQuery(
+        '''
+        SELECT * FROM ($_literalPrefixMatches) t
+        WHERE 1 = 1 $categoryClause
+        ORDER BY kind * 2 + CASE WHEN term = ? COLLATE NOCASE THEN 0 ELSE 1 END,
+          post_count DESC, name ASC
+        LIMIT ?
+        ''',
+        [pattern, pattern, ...categoryValues, normalized, fetchLimit],
       );
     } else {
       final expression = _ftsExpression(normalized);
@@ -90,7 +116,7 @@ class TagCatalogRepository implements CompletionSource {
       ORDER BY bm25(tag_search), t.post_count DESC, t.name ASC
       LIMIT ?
       ''',
-        [expression, ...categoryValues, (requestedLimit * 5).clamp(20, 500000)],
+        [expression, ...categoryValues, fetchLimit],
       );
     }
 
@@ -472,25 +498,43 @@ class TagCatalogRepository implements CompletionSource {
   /// at [cap] matches so short prefixes stay cheap.
   Future<Map<TagCategory, int>> typedCategoryCounts(
     CompletionQuery query, {
-    int cap = 20000,
+    int cap = 5000,
   }) async {
     final normalized = query.token.trim().toLowerCase();
     if (normalized.isEmpty || query.isChinese) return const {};
+    final literal = query.usesLiteralTagMatching;
+    final cacheKey = '$normalized\u0000${literal ? 1 : 0}\u0000$cap';
+    final cached = _typedCategoryCountsCache.remove(cacheKey);
+    if (cached != null) {
+      _typedCategoryCountsCache[cacheKey] = cached;
+      return cached;
+    }
     await initialize();
-    final expression = _ftsExpression(normalized);
-    if (expression.isEmpty) return const {};
+    final String source;
+    final List<String> arguments;
+    if (literal) {
+      final pattern = '${_escapeLike(normalized)}%';
+      source = '($_literalPrefixMatches) t';
+      arguments = [pattern, pattern];
+    } else {
+      final expression = _ftsExpression(normalized);
+      if (expression.isEmpty) return const {};
+      source = '''
+        tag_search f JOIN tags t ON t.id = f.tag_id
+        WHERE tag_search MATCH ?
+        ''';
+      arguments = [expression];
+    }
     final rows = await _database!.rawQuery(
       '''
       SELECT category, COUNT(*) AS n FROM (
         SELECT DISTINCT t.id, t.category
-        FROM tag_search f
-        JOIN tags t ON t.id = f.tag_id
-        WHERE tag_search MATCH ?
+        FROM $source
         LIMIT ?
       )
       GROUP BY category
       ''',
-      [expression, cap],
+      [...arguments, cap],
     );
     final counts = <TagCategory, int>{};
     for (final row in rows) {
@@ -498,7 +542,12 @@ class TagCatalogRepository implements CompletionSource {
       if (category == null) continue;
       counts[category] = (counts[category] ?? 0) + (row['n'] as int);
     }
-    return counts;
+    final unmodifiable = Map<TagCategory, int>.unmodifiable(counts);
+    _typedCategoryCountsCache[cacheKey] = unmodifiable;
+    while (_typedCategoryCountsCache.length > _maxTypedCategoryCountCacheEntries) {
+      _typedCategoryCountsCache.remove(_typedCategoryCountsCache.keys.first);
+    }
+    return unmodifiable;
   }
 
   Future<Map<TagCategory, int>> categoryCounts() async {
@@ -525,6 +574,7 @@ class TagCatalogRepository implements CompletionSource {
     await _database?.close();
     _database = null;
     _renamed = null;
+    _typedCategoryCountsCache.clear();
   }
 
   static String _ftsExpression(String value) {

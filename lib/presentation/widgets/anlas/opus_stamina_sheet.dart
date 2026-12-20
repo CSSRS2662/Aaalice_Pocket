@@ -8,8 +8,6 @@ import '../../../data/models/user/user_subscription.dart';
 import '../../adaptive/adaptive_presenter.dart';
 import '../../adaptive/content_sized_adaptive_form.dart';
 import '../../providers/cost_estimate_provider.dart';
-import '../../providers/generation/image_workflow_controller.dart';
-import '../../providers/image_generation_provider.dart';
 import '../../providers/subscription_provider.dart';
 import '../../themes/core/layered_surface_style.dart';
 import 'opus_stamina_bar.dart';
@@ -39,16 +37,9 @@ class OpusStaminaDetails extends ConsumerWidget {
     final colors = theme.colorScheme;
     final level = OpusStaminaLevel.from(usage);
 
-    final params = ref.watch(generationParamsNotifierProvider);
-    final workflow = ref.watch(imageWorkflowControllerProvider);
-    final focusedMask = ref.watch(focusedInpaintMaskRequestSizeProvider);
     // The limit is charged by the Anlas price of each free image, so the count
     // follows the effort, size, steps and strength in use.
-    final imageAnlas = opusUsageImageAnlas(
-      params,
-      workflow,
-      focusedMaskGeometry: focusedMask,
-    );
+    final imageAnlas = watchOpusUsageImageAnlas(ref);
     final cost = ref.watch(estimatedCostProvider);
     final balance = ref.watch(anlasBalanceProvider);
     final consumesStamina = imageAnlas != null && !level.exhausted;

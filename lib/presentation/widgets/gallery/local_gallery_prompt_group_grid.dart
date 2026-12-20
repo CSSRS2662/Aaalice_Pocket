@@ -12,6 +12,7 @@ import '../../adaptive/adaptive_presenter.dart';
 import '../../providers/generation/generation_models.dart';
 import '../../providers/local_gallery_prompt_groups_provider.dart';
 import '../common/image_card_frame.dart';
+import '../common/scroll_to_top_button.dart';
 import 'gallery_grid.dart';
 import 'gallery_state_views.dart';
 import 'library_masonry_grid.dart';
@@ -70,11 +71,18 @@ class LocalGalleryPromptGroupGrid extends StatefulWidget {
 class _LocalGalleryPromptGroupGridState
     extends State<LocalGalleryPromptGroupGrid> {
   final _ratios = LocalImageAspectRatioCache.instance;
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _resolveCoverRatios();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   @override
@@ -101,30 +109,36 @@ class _LocalGalleryPromptGroupGridState
 
   @override
   Widget build(BuildContext context) {
-    return LibraryMasonryGrid(
-      gridKey: const PageStorageKey<String>('local-gallery-same-prompt-grid'),
-      preferredColumns: widget.preferredColumns,
-      itemCount: widget.groups.length,
-      aspectRatioOf: (index) {
-        final group = widget.groups[index];
-        final generation = widget.history[group.latestGenerationId];
-        if (generation != null &&
-            generation.width > 0 &&
-            generation.height > 0) {
-          return generation.width / generation.height;
-        }
-        return _ratios.ratioOf(group.favoriteCover) ?? 1;
-      },
-      itemBuilder: (context, index, size) {
-        final group = widget.groups[index];
-        return _PromptGroupCard(
-          key: ValueKey(group.promptKey),
-          group: group,
-          generation: widget.history[group.latestGenerationId],
-          size: size,
-          onOpen: () => widget.onOpen(group),
-        );
-      },
+    return ScrollToTopOverlay(
+      controller: _scrollController,
+      buttonKey: const ValueKey('prompt-group-gallery-scroll-to-top'),
+      child: LibraryMasonryGrid(
+        gridKey: const PageStorageKey<String>('local-gallery-same-prompt-grid'),
+        controller: _scrollController,
+        showScrollbar: false,
+        preferredColumns: widget.preferredColumns,
+        itemCount: widget.groups.length,
+        aspectRatioOf: (index) {
+          final group = widget.groups[index];
+          final generation = widget.history[group.latestGenerationId];
+          if (generation != null &&
+              generation.width > 0 &&
+              generation.height > 0) {
+            return generation.width / generation.height;
+          }
+          return _ratios.ratioOf(group.favoriteCover) ?? 1;
+        },
+        itemBuilder: (context, index, size) {
+          final group = widget.groups[index];
+          return _PromptGroupCard(
+            key: ValueKey(group.promptKey),
+            group: group,
+            generation: widget.history[group.latestGenerationId],
+            size: size,
+            onOpen: () => widget.onOpen(group),
+          );
+        },
+      ),
     );
   }
 }

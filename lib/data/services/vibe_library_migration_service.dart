@@ -67,13 +67,36 @@ class VibeLibraryMigrationService {
   Future<VibeLibraryMigrationResult> migrateIfNeeded({
     ProgressCallback? onProgress,
   }) async {
-    // 若设置中残留“迁移进行中”但当前进程并未持锁，说明上次可能异常退出，需先清理孤立锁。
     final settingsBox = await _openSettingsBox();
     final inProgress = settingsBox.get(_migrationInProgressKey) == true;
+    final version = settingsBox.get(_schemaVersionKey);
+
+    // 常规冷启动零写盘快路径：已完成迁移且无异常中断残留锁时直接返回。
+    if (!inProgress && version is int && version >= _targetSchemaVersion) {
+      return const VibeLibraryMigrationResult(
+        success: true,
+        exportedCount: 0,
+        failedCount: 0,
+      );
+    }
+
+    // 若设置中残留“迁移进行中”但当前进程并未持锁，说明上次可能异常退出，需先清理孤立锁。
     if (inProgress && !_localLock) {
       AppLogger.w('检测到上次迁移中断的孤立锁，正在恢复...', _tag);
       await settingsBox.put(_migrationInProgressKey, false);
       AppLogger.i('孤立锁已清除，允许重新迁移', _tag);
+    }
+
+    // 先判断是否确实存在待迁移的旧 Hive 文件，避免全新安装无谓写入和释放迁移锁。
+    if (!await _needsMigration()) {
+      if (version != _targetSchemaVersion) {
+        await settingsBox.put(_schemaVersionKey, _targetSchemaVersion);
+      }
+      return const VibeLibraryMigrationResult(
+        success: true,
+        exportedCount: 0,
+        failedCount: 0,
+      );
     }
 
     if (!await _acquireLock()) {

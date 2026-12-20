@@ -114,12 +114,12 @@ class _DraggableMemoryImageState extends ConsumerState<DraggableMemoryImage> {
           ? widget.child
           : Tooltip(message: reason, child: widget.child);
     }
-    final selection = CardSelectionScope.maybeOf(context);
     final content = CardDragSource(
       resource: _resource,
       dragOpacity: widget.dragOpacity,
       feedbackBuilder: (context, child) => _buildDragFeedback(context),
       snapshot: (source) {
+        final selection = mounted ? CardSelectionScope.readOf(context) : null;
         final ids = selection == null
             ? [source.id]
             : CardSelection.targets(

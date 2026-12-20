@@ -30,51 +30,70 @@ class DecodedMemoryImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pixelRatio =
+        MediaQuery.maybeDevicePixelRatioOf(context) ??
+        View.of(context).devicePixelRatio;
+    // 当调用方已提供明确逻辑宽高时跳过 LayoutBuilder，避免在 IntrinsicWidth /
+    // dryLayout 场景下触发 _RenderLayoutBuilder.computeDryLayout 断言。
+    if (maxLogicalWidth != null && maxLogicalHeight != null) {
+      return _buildImage(
+        pixelRatio: pixelRatio,
+        constrainedWidth: null,
+        constrainedHeight: null,
+      );
+    }
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final pixelRatio =
-            MediaQuery.maybeDevicePixelRatioOf(context) ??
-            View.of(context).devicePixelRatio;
-        final cacheWidth = resolveCacheDimension(
-          logicalSize: maxLogicalWidth,
-          constrainedSize: constraints.hasBoundedWidth
-              ? constraints.maxWidth
-              : null,
-          pixelRatio: pixelRatio,
-          decodeScale: decodeScale,
-        );
-        final cacheHeight = resolveCacheDimension(
-          logicalSize: maxLogicalHeight,
-          constrainedSize: constraints.hasBoundedHeight
-              ? constraints.maxHeight
-              : null,
-          pixelRatio: pixelRatio,
-          decodeScale: decodeScale,
-        );
+      builder: (context, constraints) => _buildImage(
+        pixelRatio: pixelRatio,
+        constrainedWidth: constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : null,
+        constrainedHeight: constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : null,
+      ),
+    );
+  }
 
-        final memoryImage = MemoryImage(bytes);
-        final ImageProvider<Object> imageProvider;
-        if (cacheWidth == null && cacheHeight == null) {
-          imageProvider = memoryImage;
-        } else {
-          imageProvider = ResizeImage(
-            memoryImage,
-            width: cacheWidth,
-            height: cacheHeight,
-            policy: ResizeImagePolicy.fit,
-          );
-        }
+  Widget _buildImage({
+    required double pixelRatio,
+    required double? constrainedWidth,
+    required double? constrainedHeight,
+  }) {
+    final cacheWidth = resolveCacheDimension(
+      logicalSize: maxLogicalWidth,
+      constrainedSize: constrainedWidth,
+      pixelRatio: pixelRatio,
+      decodeScale: decodeScale,
+    );
+    final cacheHeight = resolveCacheDimension(
+      logicalSize: maxLogicalHeight,
+      constrainedSize: constrainedHeight,
+      pixelRatio: pixelRatio,
+      decodeScale: decodeScale,
+    );
 
-        return Image(
-          image: imageProvider,
-          fit: fit,
-          alignment: alignment,
-          filterQuality: filterQuality,
-          gaplessPlayback: gaplessPlayback,
-          errorBuilder: errorBuilder,
-          frameBuilder: frameBuilder,
-        );
-      },
+    final memoryImage = MemoryImage(bytes);
+    final ImageProvider<Object> imageProvider;
+    if (cacheWidth == null && cacheHeight == null) {
+      imageProvider = memoryImage;
+    } else {
+      imageProvider = ResizeImage(
+        memoryImage,
+        width: cacheWidth,
+        height: cacheHeight,
+        policy: ResizeImagePolicy.fit,
+      );
+    }
+
+    return Image(
+      image: imageProvider,
+      fit: fit,
+      alignment: alignment,
+      filterQuality: filterQuality,
+      gaplessPlayback: gaplessPlayback,
+      errorBuilder: errorBuilder,
+      frameBuilder: frameBuilder,
     );
   }
 

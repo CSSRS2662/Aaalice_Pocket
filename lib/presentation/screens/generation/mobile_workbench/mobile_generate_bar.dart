@@ -6,6 +6,7 @@ import '../../../agent_chat/widgets/agent_chat_entry_button.dart';
 import '../../../providers/generation/image_generation_selectors.dart';
 import '../../../providers/image_generation_provider.dart';
 import '../../../providers/replication_queue_provider.dart';
+import '../../../providers/third_party_wallet_balance_provider.dart';
 import '../../../router/shell_panels_overlay.dart';
 import '../../../themes/theme_extension.dart';
 import '../../../widgets/common/anlas_cost_badge.dart';
@@ -61,39 +62,46 @@ class MobileGenerateBar extends StatelessWidget {
       onGenerate: onGenerate,
       onCancel: onCancel,
     );
-    final main = _canSkipCurrentBatch
-        ? LayoutBuilder(
-            builder: (context, constraints) {
-              final progress =
-                  '${data.batchStatus.currentImage}/${data.batchStatus.totalImages}';
-              final skip = ThemedButton(
-                key: const ValueKey('generation-mobile-skip-current'),
-                onPressed: onSkipCurrent,
-                icon: const Icon(Icons.skip_next),
-                label: Text(
-                  '${context.l10n.generation_skipCurrentBatch} $progress',
-                  textAlign: TextAlign.center,
+    final main = LayoutBuilder(
+      builder: (context, constraints) {
+        final canSkip = _canSkipCurrentBatch;
+        final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        final stacked = canSkip && (largeText || constraints.maxWidth < 300);
+        return Flex(
+          direction: stacked ? Axis.vertical : Axis.horizontal,
+          mainAxisSize: stacked ? MainAxisSize.min : MainAxisSize.max,
+          crossAxisAlignment: stacked
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
+          children: [
+            if (canSkip) ...[
+              Flexible(
+                flex: stacked ? 0 : 1,
+                fit: FlexFit.tight,
+                child: ThemedButton(
+                  key: const ValueKey('generation-mobile-skip-current'),
+                  onPressed: onSkipCurrent,
+                  icon: const Icon(Icons.skip_next),
+                  label: Text(
+                    '${context.l10n.generation_skipCurrentBatch} '
+                    '${data.batchStatus.currentImage}/${data.batchStatus.totalImages}',
+                    textAlign: TextAlign.center,
+                  ),
+                  style: ThemedButtonStyle.outlined,
                 ),
-                style: ThemedButtonStyle.outlined,
-              );
-              final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-              if (largeText || constraints.maxWidth < 300) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [skip, const SizedBox(height: 8), primary],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: skip),
-                  const SizedBox(width: 8),
-                  Expanded(child: primary),
-                ],
-              );
-            },
-          )
-        : primary;
+              ),
+              const SizedBox.square(dimension: 8),
+            ],
+            Flexible(
+              key: const ValueKey('generation-mobile-primary-slot'),
+              flex: stacked ? 0 : 1,
+              fit: FlexFit.tight,
+              child: primary,
+            ),
+          ],
+        );
+      },
+    );
 
     return SafeArea(
       top: false,
@@ -130,7 +138,7 @@ class MobileGenerateBar extends StatelessWidget {
                   AgentChatEntryButton(onPressed: onOpenAgent),
                   const _QueueButton(),
                   const SizedBox(width: 6),
-                  Expanded(child: main),
+                  Expanded(child: RepaintBoundary(child: main)),
                 ],
               ),
             ],
@@ -142,7 +150,7 @@ class MobileGenerateBar extends StatelessWidget {
 }
 
 /// 生成主按钮：空闲时为强调色，生成中转为中性底并在内部填充进度。
-class MobileGenerateActionButton extends StatelessWidget {
+class MobileGenerateActionButton extends ConsumerWidget {
   const MobileGenerateActionButton({
     super.key,
     required this.isGenerating,
@@ -169,31 +177,55 @@ class MobileGenerateActionButton extends StatelessWidget {
   final VoidCallback onCancel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final usesThirdParty = ref.watch(thirdPartyWalletEndpointProvider) != null;
     final appTheme = theme.appTheme;
     final cancelMode = showCancel || isPreparing;
     final waiting = isGenerating && !cancelMode;
+    final progressComplete = ref.watch(
+      imageGenerationNotifierProvider.select((state) => state.progress >= 1),
+    );
+    final showProgress = cancelMode && !progressComplete;
+    final useNeutralColors = showProgress || waiting;
     final coolingDown = !cancelMode && cooldownRemainingSeconds > 0;
     final enabled =
         cancelMode || requiresLogin || (!isGenerating && !coolingDown);
-    final background = cancelMode || waiting
-        ? colors.surfaceContainerHighest
-        : colors.primary;
-    final foreground = cancelMode || waiting
-        ? colors.onSurface
-        : colors.onPrimary;
+    final foreground = useNeutralColors ? colors.onSurface : colors.onPrimary;
     final radius = BorderRadius.circular(appTheme.controlRadius + 4);
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : appTheme.normalDuration;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reduceMotion ? Duration.zero : appTheme.normalDuration;
+    Color backgroundColor(Color color) =>
+        enabled ? color : color.withValues(alpha: 0.5);
+    final background = TweenAnimationBuilder<double>(
+      tween: Tween(end: useNeutralColors ? 1.0 : 0.0),
+      duration: reduceMotion ? Duration.zero : appTheme.fastDuration,
+      curve: appTheme.standardCurve,
+      builder: (context, coverage, _) => Stack(
+        fit: StackFit.expand,
+        children: [
+          FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1 - coverage,
+            child: ColoredBox(color: backgroundColor(colors.primary)),
+          ),
+          FractionallySizedBox(
+            alignment: Alignment.centerRight,
+            widthFactor: coverage,
+            child: ColoredBox(
+              color: backgroundColor(colors.surfaceContainerHighest),
+            ),
+          ),
+        ],
+      ),
+    );
 
     final Widget content;
     if (cancelMode) {
       content = IconTheme.merge(
         data: IconThemeData(color: foreground),
-        child: const GenerationActiveLabel(),
+        child: const GenerationActiveLabel(showLoadingIndicator: true),
       );
     } else if (waiting) {
       content = IconTheme.merge(
@@ -228,7 +260,7 @@ class MobileGenerateActionButton extends StatelessWidget {
               style: theme.textTheme.titleMedium?.copyWith(color: foreground),
             ),
           ),
-          if (showCost && !requiresLogin && !coolingDown)
+          if (showCost && !requiresLogin && !coolingDown && !usesThirdParty)
             const AnlasCostBadge(isGenerating: false),
         ],
       );
@@ -237,63 +269,67 @@ class MobileGenerateActionButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: enabled,
-      child: AnimatedContainer(
+      child: ConstrainedBox(
         key: const ValueKey('generation-mobile-generate'),
-        duration: duration,
-        curve: appTheme.standardCurve,
         constraints: const BoxConstraints(minHeight: 52),
-        decoration: BoxDecoration(
-          color: enabled || cancelMode
-              ? background
-              : background.withValues(alpha: 0.5),
-          borderRadius: radius,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: enabled ? (cancelMode ? onCancel : onGenerate) : null,
-            borderRadius: radius,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (cancelMode)
-                  Positioned.fill(
-                    child: ClipRRect(
-                      borderRadius: radius,
-                      child: _ProgressFill(color: colors.primary),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  child: AnimatedDefaultTextStyle(
-                    duration: duration,
-                    curve: appTheme.standardCurve,
-                    style: theme.textTheme.titleMedium!.copyWith(
-                      color: foreground,
-                    ),
-                    child: AnimatedSwitcher(
-                      duration: duration,
-                      switchInCurve: appTheme.standardCurve,
-                      switchOutCurve: appTheme.standardCurve,
-                      child: KeyedSubtree(
-                        key: ValueKey(
-                          cancelMode
-                              ? 'active'
-                              : waiting
-                              ? 'waiting'
-                              : 'idle',
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Positioned.fill(
+              child: ClipRRect(borderRadius: radius, child: background),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: enabled ? (cancelMode ? onCancel : onGenerate) : null,
+                borderRadius: radius,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned.fill(
+                      child: AnimatedOpacity(
+                        opacity: showProgress ? 1 : 0,
+                        duration: duration,
+                        curve: appTheme.standardCurve,
+                        child: ClipRRect(
+                          borderRadius: radius,
+                          child: _ProgressFill(color: colors.primary),
                         ),
-                        child: content,
                       ),
                     ),
-                  ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: AnimatedDefaultTextStyle(
+                        duration: duration,
+                        curve: appTheme.standardCurve,
+                        style: theme.textTheme.titleMedium!.copyWith(
+                          color: foreground,
+                        ),
+                        child: AnimatedSwitcher(
+                          duration: duration,
+                          reverseDuration: Duration.zero,
+                          switchInCurve: appTheme.standardCurve,
+                          child: KeyedSubtree(
+                            key: ValueKey(
+                              cancelMode
+                                  ? 'active'
+                                  : waiting
+                                  ? 'waiting'
+                                  : 'idle',
+                            ),
+                            child: content,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -308,15 +344,24 @@ class _ProgressFill extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final motion = Theme.of(context).appTheme;
     final progress = ref.watch(
       imageGenerationNotifierProvider.select(selectGenerationProgress),
     );
     return Align(
       alignment: AlignmentDirectional.centerStart,
-      child: FractionallySizedBox(
-        key: const ValueKey('generation-mobile-progress-fill'),
-        widthFactor: progress.clamp(0.0, 1.0),
-        heightFactor: 1,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: progress.clamp(0.0, 1.0)),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : motion.fastDuration,
+        curve: motion.standardCurve,
+        builder: (context, width, child) => FractionallySizedBox(
+          key: const ValueKey('generation-mobile-progress-fill'),
+          widthFactor: width,
+          heightFactor: 1,
+          child: child,
+        ),
         child: ColoredBox(color: color.withValues(alpha: 0.24)),
       ),
     );

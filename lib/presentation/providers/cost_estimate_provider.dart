@@ -36,16 +36,132 @@ class _GenerationCostInput {
   return E2eUpscale.resolveMaxEnhanceTargetSize(width, height);
 }
 
-_GenerationCostInput _resolveGenerationCostInput(
-  ImageParams params,
-  ImageWorkflowState workflow,
-  FocusedInpaintGeometry? focusedMaskGeometry,
-) {
-  if (workflow.focusedInpaintEnabled && params.isInpainting) {
+class _BillingParamsSnapshot {
+  const _BillingParamsSnapshot({
+    required this.width,
+    required this.height,
+    required this.steps,
+    required this.nSamples,
+    required this.model,
+    required this.action,
+    required this.isInpainting,
+    required this.strength,
+    required this.inpaintStrength,
+    required this.effectiveUpscaledEnhance,
+    required this.effectiveSmea,
+    required this.effectiveSmeaDyn,
+    required this.hasOpusUsageLimit,
+    required this.fixedSteps,
+    required this.extraPerSampleCost,
+    required this.extraPerRequestCost,
+    required this.oneTimeCost,
+  });
+
+  factory _BillingParamsSnapshot.fromParams(ImageParams params) {
+    final capabilities = params.capabilities;
+    return _BillingParamsSnapshot(
+      width: params.width,
+      height: params.height,
+      steps: params.steps,
+      nSamples: params.nSamples,
+      model: params.model,
+      action: params.action,
+      isInpainting: params.isInpainting,
+      strength: params.strength,
+      inpaintStrength: params.inpaintStrength,
+      effectiveUpscaledEnhance: params.effectiveUpscaledEnhance,
+      effectiveSmea: params.effectiveSmea,
+      effectiveSmeaDyn: params.effectiveSmeaDyn,
+      hasOpusUsageLimit: capabilities.hasOpusUsageLimit,
+      fixedSteps: capabilities.fixedSettings?.steps,
+      extraPerSampleCost: AnlasCalculator.resolvePreciseReferenceExtraCost(
+        params,
+      ),
+      extraPerRequestCost: AnlasCalculator.resolveVibeReferenceExtraCost(
+        params,
+      ),
+      oneTimeCost: AnlasCalculator.resolveVibeEncodingCost(params),
+    );
+  }
+
+  final int width;
+  final int height;
+  final int steps;
+  final int nSamples;
+  final String model;
+  final ImageGenerationAction action;
+  final bool isInpainting;
+  final double strength;
+  final double inpaintStrength;
+  final bool effectiveUpscaledEnhance;
+  final bool effectiveSmea;
+  final bool effectiveSmeaDyn;
+  final bool hasOpusUsageLimit;
+  final int? fixedSteps;
+  final int extraPerSampleCost;
+  final int extraPerRequestCost;
+  final int oneTimeCost;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _BillingParamsSnapshot &&
+          width == other.width &&
+          height == other.height &&
+          steps == other.steps &&
+          nSamples == other.nSamples &&
+          model == other.model &&
+          action == other.action &&
+          isInpainting == other.isInpainting &&
+          strength == other.strength &&
+          inpaintStrength == other.inpaintStrength &&
+          effectiveUpscaledEnhance == other.effectiveUpscaledEnhance &&
+          effectiveSmea == other.effectiveSmea &&
+          effectiveSmeaDyn == other.effectiveSmeaDyn &&
+          hasOpusUsageLimit == other.hasOpusUsageLimit &&
+          fixedSteps == other.fixedSteps &&
+          extraPerSampleCost == other.extraPerSampleCost &&
+          extraPerRequestCost == other.extraPerRequestCost &&
+          oneTimeCost == other.oneTimeCost;
+
+  @override
+  int get hashCode => Object.hash(
+    width,
+    height,
+    steps,
+    nSamples,
+    model,
+    action,
+    isInpainting,
+    strength,
+    inpaintStrength,
+    effectiveUpscaledEnhance,
+    effectiveSmea,
+    effectiveSmeaDyn,
+    hasOpusUsageLimit,
+    fixedSteps,
+    extraPerSampleCost,
+    extraPerRequestCost,
+    oneTimeCost,
+  );
+}
+
+_GenerationCostInput _resolveGenerationCostInputFromValues({
+  required int width,
+  required int height,
+  required ImageGenerationAction action,
+  required bool isInpainting,
+  required double strength,
+  required double inpaintStrength,
+  required bool effectiveUpscaledEnhance,
+  required ImageWorkflowState workflow,
+  required FocusedInpaintGeometry? focusedMaskGeometry,
+}) {
+  if (workflow.focusedInpaintEnabled && isInpainting) {
     final sourceWidth =
-        workflow.sourceImageWidth ?? workflow.sourceWidth ?? params.width;
+        workflow.sourceImageWidth ?? workflow.sourceWidth ?? width;
     final sourceHeight =
-        workflow.sourceImageHeight ?? workflow.sourceHeight ?? params.height;
+        workflow.sourceImageHeight ?? workflow.sourceHeight ?? height;
     final contextCrop = workflow.focusedContextCrop;
     final focusedSelectionRect = workflow.focusedSelectionRect;
     final focusedGeometry = contextCrop != null
@@ -66,27 +182,98 @@ _GenerationCostInput _resolveGenerationCostInput(
       return _GenerationCostInput(
         width: focusedGeometry.requestWidth,
         height: focusedGeometry.requestHeight,
-        strength: params.inpaintStrength,
+        strength: inpaintStrength,
       );
     }
   }
 
   // 增强 max 档：请求携带原图尺寸，但服务端按放大到 3.14MP 的面积计费。
   final billingSize = resolveGenerationBillingSize(
-    width: params.width,
-    height: params.height,
-    maxEnhance: params.effectiveUpscaledEnhance,
+    width: width,
+    height: height,
+    maxEnhance: effectiveUpscaledEnhance,
   );
 
   return _GenerationCostInput(
     width: billingSize.width,
     height: billingSize.height,
-    strength: switch (params.action) {
-      ImageGenerationAction.img2img => params.strength,
-      ImageGenerationAction.infill => params.inpaintStrength,
+    strength: switch (action) {
+      ImageGenerationAction.img2img => strength,
+      ImageGenerationAction.infill => inpaintStrength,
       ImageGenerationAction.generate => 1.0,
     },
   );
+}
+
+_GenerationCostInput _resolveGenerationCostInput(
+  ImageParams params,
+  ImageWorkflowState workflow,
+  FocusedInpaintGeometry? focusedMaskGeometry,
+) => _resolveGenerationCostInputFromValues(
+  width: params.width,
+  height: params.height,
+  action: params.action,
+  isInpainting: params.isInpainting,
+  strength: params.strength,
+  inpaintStrength: params.inpaintStrength,
+  effectiveUpscaledEnhance: params.effectiveUpscaledEnhance,
+  workflow: workflow,
+  focusedMaskGeometry: focusedMaskGeometry,
+);
+
+/// Watches the per-image Anlas cost for the V5 Opus usage limit using only
+/// billing-relevant fields, so prompt edits do not rebuild stamina widgets.
+int? watchOpusUsageImageAnlas(WidgetRef ref) {
+  final billing = ref.watch(
+    generationParamsNotifierProvider.select(
+      (params) => (
+        hasOpusUsageLimit: params.capabilities.hasOpusUsageLimit,
+        fixedSteps: params.capabilities.fixedSettings?.steps,
+        width: params.width,
+        height: params.height,
+        steps: params.steps,
+        action: params.action,
+        isInpainting: params.isInpainting,
+        strength: params.strength,
+        inpaintStrength: params.inpaintStrength,
+        effectiveUpscaledEnhance: params.effectiveUpscaledEnhance,
+        effectiveSmea: params.effectiveSmea,
+        effectiveSmeaDyn: params.effectiveSmeaDyn,
+        model: params.model,
+      ),
+    ),
+  );
+  if (!billing.hasOpusUsageLimit) return null;
+  final workflow = ref.watch(imageWorkflowControllerProvider);
+  if (workflow.isUpscale) return null;
+  final focusedMask = ref.watch(focusedInpaintMaskRequestSizeProvider);
+  final input = _resolveGenerationCostInputFromValues(
+    width: billing.width,
+    height: billing.height,
+    action: billing.action,
+    isInpainting: billing.isInpainting,
+    strength: billing.strength,
+    inpaintStrength: billing.inpaintStrength,
+    effectiveUpscaledEnhance: billing.effectiveUpscaledEnhance,
+    workflow: workflow,
+    focusedMaskGeometry: focusedMask,
+  );
+  final effectiveSteps = billing.fixedSteps ?? billing.steps;
+  if (effectiveSteps > 28 ||
+      input.width * input.height > AnlasCalculator.opusFreeMaxPixels) {
+    return null;
+  }
+  final price = AnlasCalculator.calculateFromValues(
+    width: input.width,
+    height: input.height,
+    steps: billing.steps,
+    nSamples: 1,
+    smea: billing.effectiveSmea,
+    smeaDyn: billing.effectiveSmeaDyn,
+    model: billing.model,
+    strength: input.strength,
+  );
+  return price == AnlasCalculator.invalidCost || price <= 0 ? null : price;
 }
 
 /// The Anlas price of the free image a request takes from the V5 Opus usage
@@ -173,7 +360,9 @@ FocusedInpaintGeometry? focusedInpaintMaskRequestSize(Ref ref) {
 /// - imagesPerRequest（批次大小）：单次请求生成多张，只有第一张免费
 @riverpod
 int estimatedCost(Ref ref) {
-  final params = ref.watch(generationParamsNotifierProvider);
+  final billing = ref.watch(
+    generationParamsNotifierProvider.select(_BillingParamsSnapshot.fromParams),
+  );
   final workflow = ref.watch(imageWorkflowControllerProvider);
   final imagesPerRequest = ref.watch(imagesPerRequestProvider);
   final subscription = ref.watch(
@@ -190,8 +379,8 @@ int estimatedCost(Ref ref) {
       return 0;
     }
 
-    final inputWidth = workflow.sourceWidth ?? params.width;
-    final inputHeight = workflow.sourceHeight ?? params.height;
+    final inputWidth = workflow.sourceWidth ?? billing.width;
+    final inputHeight = workflow.sourceHeight ?? billing.height;
     return AnlasCalculator.calculateNovelAiUpscaleCost(
       inputWidth: inputWidth,
       inputHeight: inputHeight,
@@ -200,34 +389,38 @@ int estimatedCost(Ref ref) {
     );
   }
 
-  final batchCount = params.nSamples;
+  final batchCount = billing.nSamples;
   final batchSize = imagesPerRequest;
   if (batchCount <= 0 || batchSize <= 0) {
     return 0;
   }
 
-  final requestInput = _resolveGenerationCostInput(
-    params,
-    workflow,
-    ref.watch(focusedInpaintMaskRequestSizeProvider),
+  final requestInput = _resolveGenerationCostInputFromValues(
+    width: billing.width,
+    height: billing.height,
+    action: billing.action,
+    isInpainting: billing.isInpainting,
+    strength: billing.strength,
+    inpaintStrength: billing.inpaintStrength,
+    effectiveUpscaledEnhance: billing.effectiveUpscaledEnhance,
+    workflow: workflow,
+    focusedMaskGeometry: ref.watch(focusedInpaintMaskRequestSizeProvider),
   );
   return AnlasCalculator.calculateRequestCost(
     width: requestInput.width,
     height: requestInput.height,
-    steps: params.steps,
+    steps: billing.steps,
     batchCount: batchCount,
     batchSize: batchSize,
-    smea: params.effectiveSmea,
-    smeaDyn: params.effectiveSmeaDyn,
-    model: params.model,
+    smea: billing.effectiveSmea,
+    smeaDyn: billing.effectiveSmeaDyn,
+    model: billing.model,
     subscriptionTier: subscriptionTier,
     opusQuotaExhausted: opusQuotaExhausted,
     strength: requestInput.strength,
-    extraPerSampleCost: AnlasCalculator.resolvePreciseReferenceExtraCost(
-      params,
-    ),
-    extraPerRequestCost: AnlasCalculator.resolveVibeReferenceExtraCost(params),
-    oneTimeCost: AnlasCalculator.resolveVibeEncodingCost(params),
+    extraPerSampleCost: billing.extraPerSampleCost,
+    extraPerRequestCost: billing.extraPerRequestCost,
+    oneTimeCost: billing.oneTimeCost,
   );
 }
 

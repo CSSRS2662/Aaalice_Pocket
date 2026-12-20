@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:nai_launcher/core/utils/localization_extension.dart';
 import '../../../../adaptive/interaction_policy.dart';
 import '../../../../../data/models/vibe/vibe_reference.dart';
 import '../../app_toast.dart';
+import '../../decoded_memory_image.dart';
 
 /// Vibe Transfer 数据展示组件
 ///
@@ -254,7 +256,7 @@ class _VibeCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              _buildThumbnail(colorScheme),
+              _buildThumbnail(context, colorScheme),
             ],
           ),
           const SizedBox(width: 12),
@@ -320,7 +322,37 @@ class _VibeCard extends StatelessWidget {
     );
   }
 
-  Widget _buildThumbnail(ColorScheme colorScheme) {
+  static const int _maxDecodedVibeCacheEntries = 24;
+  static final LinkedHashMap<String, Uint8List?> _decodedVibeCache =
+      LinkedHashMap();
+
+  static Uint8List? _decodeVibeEncodingCached(String encoding) {
+    if (_decodedVibeCache.containsKey(encoding)) {
+      final cached = _decodedVibeCache.remove(encoding);
+      _decodedVibeCache[encoding] = cached;
+      return cached;
+    }
+    Uint8List? decoded;
+    try {
+      final bytes = base64Decode(encoding);
+      decoded = bytes.isNotEmpty ? bytes : null;
+    } catch (_) {
+      decoded = null;
+    }
+    _decodedVibeCache[encoding] = decoded;
+    while (_decodedVibeCache.length > _maxDecodedVibeCacheEntries) {
+      _decodedVibeCache.remove(_decodedVibeCache.keys.first);
+    }
+    return decoded;
+  }
+
+  Widget _buildThumbnail(BuildContext context, ColorScheme colorScheme) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheExtent = DecodedMemoryImage.resolveCacheDimension(
+      logicalSize: 60,
+      constrainedSize: null,
+      pixelRatio: dpr,
+    );
     final thumbnail = vibe.thumbnail;
 
     if (thumbnail != null && thumbnail.isNotEmpty) {
@@ -331,6 +363,7 @@ class _VibeCard extends StatelessWidget {
           thumbnail,
           width: 60,
           height: 60,
+          cacheWidth: cacheExtent,
           fit: BoxFit.cover,
           errorBuilder: (context, error, stackTrace) {
             return _buildPlaceholderThumbnail(colorScheme);
@@ -341,24 +374,21 @@ class _VibeCard extends StatelessWidget {
 
     // 尝试从 vibeEncoding 生成预览（如果它是 Base64 编码的图片）
     if (vibe.vibeEncoding.isNotEmpty && vibe.vibeEncoding.length > 100) {
-      try {
-        final decoded = base64Decode(vibe.vibeEncoding);
-        if (decoded.isNotEmpty) {
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Image.memory(
-              decoded,
-              width: 60,
-              height: 60,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return _buildPlaceholderThumbnail(colorScheme);
-              },
-            ),
-          );
-        }
-      } catch (_) {
-        // 不是有效的 base64 图片，使用占位符
+      final decoded = _decodeVibeEncodingCached(vibe.vibeEncoding);
+      if (decoded != null) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Image.memory(
+            decoded,
+            width: 60,
+            height: 60,
+            cacheWidth: cacheExtent,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) {
+              return _buildPlaceholderThumbnail(colorScheme);
+            },
+          ),
+        );
       }
     }
 

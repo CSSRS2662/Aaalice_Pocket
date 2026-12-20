@@ -87,6 +87,11 @@ class EditorState extends ChangeNotifier {
   /// 当前笔画预览通知器（仅用于实时笔画预览覆盖层重绘）
   final ChangeNotifier strokePreviewNotifier = ChangeNotifier();
 
+  /// 仅在蒙版层实时涂抹（及结束/取消清除实时笔迹）时通知 LayerPainter，
+  /// 避免普通图层绘画时整幅图层画布随每帧笔迹重复重绘。
+  final ChangeNotifier maskStrokePreviewNotifier = ChangeNotifier();
+  bool _activeStrokePaintedMask = false;
+
   /// 工具切换通知器（仅工具栏和设置面板监听）
   /// 避免工具切换触发整个 EditorState 的监听者重建
   final ValueNotifier<EditorTool?> toolChangeNotifier = ValueNotifier(null);
@@ -379,27 +384,35 @@ class EditorState extends ChangeNotifier {
 
   void startStroke(Offset point) {
     strokeManager.startStroke(_clampToPaintBounds(point));
-    _notifyStrokePreviewChange();
+    _activeStrokePaintedMask = isPaintingMask;
+    _notifyStrokePreviewChange(notifyMask: _activeStrokePaintedMask);
   }
 
   void updateStroke(Offset point) {
     strokeManager.updateStroke(_clampToPaintBounds(point));
+    if (isPaintingMask) {
+      _activeStrokePaintedMask = true;
+    }
     _notifyStrokePreviewChangeCoalesced();
   }
 
   void endStroke() {
     _flushPendingStrokePreviewChange();
+    final wasMask = _activeStrokePaintedMask || isPaintingMask;
+    _activeStrokePaintedMask = false;
     strokeManager.endStroke();
-    _notifyStrokePreviewChange();
+    _notifyStrokePreviewChange(notifyMask: wasMask);
     // 笔画完成后异步预热快照，供拾色器使用
     _scheduleSnapshotUpdate();
   }
 
   void cancelStroke() {
     _pendingStrokePreviewChange = false;
+    final wasMask = _activeStrokePaintedMask || isPaintingMask;
+    _activeStrokePaintedMask = false;
     strokeManager.cancelStroke();
     selectionManager.clearPreview();
-    _notifyStrokePreviewChange();
+    _notifyStrokePreviewChange(notifyMask: wasMask);
   }
 
   // ===== 画布方法 =====
@@ -617,11 +630,15 @@ class EditorState extends ChangeNotifier {
     cursorNotifier.notifyListeners();
   }
 
-  void _notifyStrokePreviewChange() {
+  void _notifyStrokePreviewChange({bool notifyMask = false}) {
     if (_isDisposed) return;
     _pendingStrokePreviewChange = false;
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
     strokePreviewNotifier.notifyListeners();
+    if (notifyMask) {
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      maskStrokePreviewNotifier.notifyListeners();
+    }
   }
 
   void _notifyStrokePreviewChangeCoalesced() {
@@ -638,12 +655,18 @@ class EditorState extends ChangeNotifier {
       _pendingStrokePreviewChange = false;
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       strokePreviewNotifier.notifyListeners();
+      if (_activeStrokePaintedMask || isPaintingMask) {
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        maskStrokePreviewNotifier.notifyListeners();
+      }
     });
   }
 
   void _flushPendingStrokePreviewChange() {
     if (!_pendingStrokePreviewChange) return;
-    _notifyStrokePreviewChange();
+    _notifyStrokePreviewChange(
+      notifyMask: _activeStrokePaintedMask || isPaintingMask,
+    );
   }
 
   void _safeNotifyListeners() {
@@ -800,6 +823,7 @@ class EditorState extends ChangeNotifier {
     // 释放通知器
     renderNotifier.dispose();
     strokePreviewNotifier.dispose();
+    maskStrokePreviewNotifier.dispose();
     toolChangeNotifier.dispose();
     canvasSizeNotifier.dispose();
     frameNotifier.dispose();

@@ -9216,6 +9216,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get preciseRef_remove => 'Remove';
 
   @override
+  String get preciseRef_addGroup => 'New reference group';
+
+  @override
+  String get preciseRef_editGroup => 'Edit reference group';
+
+  @override
+  String get preciseRef_groupName => 'Group name';
+
+  @override
+  String get preciseRef_groupMembers => 'Images in this group';
+
+  @override
+  String get preciseRef_ungroup => 'Ungroup';
+
+  @override
+  String get preciseRef_groupPartiallyEnabled => 'Some references enabled';
+
+  @override
+  String get preciseRef_groupEmpty => 'Edit the group to add images.';
+
+  @override
   String get preciseRef_referenceType => 'Reference Type';
 
   @override
@@ -17031,4 +17052,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendToHome_chooseTarget => 'Choose where it goes';
+
+  @override
+  String get common_scrollToTop => 'Back to top';
 }

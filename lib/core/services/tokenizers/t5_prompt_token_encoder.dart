@@ -21,13 +21,27 @@ class T5PromptTokenEncoder implements PromptTokenEncoder {
   static const int _countCacheLimit = 512;
 
   static Future<T5PromptTokenEncoder> load({required String assetPath}) {
-    return _instances.putIfAbsent(assetPath, () => _loadFromAsset(assetPath));
+    final existing = _instances[assetPath];
+    if (existing != null) return existing;
+    final future = _loadFromAsset(assetPath).catchError((Object error) {
+      _instances.remove(assetPath);
+      throw error;
+    });
+    _instances[assetPath] = future;
+    return future;
   }
 
   static Future<T5PromptTokenEncoder> _loadFromAsset(String assetPath) async {
     final data = await rootBundle.load(assetPath);
+    return fromModelBytes(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+  }
+
+  /// 从原始 SentencePiece 模型字节构造，供后台分词 Isolate 使用。
+  static T5PromptTokenEncoder fromModelBytes(Uint8List bytes) {
     final tokenizer = SentencePieceTokenizer.fromBytes(
-      data.buffer.asUint8List(),
+      bytes,
       config: const SentencePieceConfig(),
     );
     return T5PromptTokenEncoder._(tokenizer);

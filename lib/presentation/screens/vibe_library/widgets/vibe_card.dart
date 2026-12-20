@@ -107,21 +107,31 @@ class _VibeCardState extends ConsumerState<VibeCard>
   final ImageHoverPreviewController _hoverController =
       ImageHoverPreviewController();
   final LayerLink _layerLink = LayerLink();
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
+  AnimationController? _animationController;
+  Animation<double>? _fadeAnimation;
   bool _disableAnimations = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
+  AnimationController _ensureBundleAnimationController() {
+    final existing = _animationController;
+    if (existing != null) return existing;
+    final controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
+      duration: _disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 300),
+    )..addStatusListener(_handleBundleAnimationStatus);
+    _animationController = controller;
     _fadeAnimation = CurvedAnimation(
-      parent: _animationController,
+      parent: controller,
       curve: Curves.easeOutCubic,
     );
+    return controller;
+  }
+
+  void _handleBundleAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -141,14 +151,14 @@ class _VibeCardState extends ConsumerState<VibeCard>
     if (disableAnimations == _disableAnimations) return;
 
     _disableAnimations = disableAnimations;
-    _animationController.duration = disableAnimations
+    final controller = _animationController;
+    if (controller == null) return;
+    controller.duration = disableAnimations
         ? Duration.zero
         : const Duration(milliseconds: 300);
     if (disableAnimations) {
-      _animationController.stop();
-      _animationController.value = _isInteractive && widget.entry.isBundle
-          ? 1
-          : 0;
+      controller.stop();
+      controller.value = _isInteractive && widget.entry.isBundle ? 1 : 0;
     }
   }
 
@@ -161,7 +171,7 @@ class _VibeCardState extends ConsumerState<VibeCard>
       _lazyThumbnailData = null;
       _thumbnailLoadFuture = null;
       _hoverDetailFuture = null;
-      _animationController.value = 0;
+      _animationController?.value = 0;
       _loadThumbnailIfNeeded();
       if (_isInteractive) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -179,7 +189,8 @@ class _VibeCardState extends ConsumerState<VibeCard>
   @override
   void dispose() {
     _hoverController.dispose();
-    _animationController.dispose();
+    _animationController?.removeStatusListener(_handleBundleAnimationStatus);
+    _animationController?.dispose();
     super.dispose();
   }
 
@@ -238,13 +249,15 @@ class _VibeCardState extends ConsumerState<VibeCard>
 
   void _syncInteractiveState(bool wasInteractive) {
     if (wasInteractive == _isInteractive) return;
-    if (widget.entry.isBundle) {
+    if (widget.entry.isBundle &&
+        context.interactionPolicy.precisePointerAvailable) {
+      final controller = _ensureBundleAnimationController();
       if (_disableAnimations) {
-        _animationController.value = _isInteractive ? 1 : 0;
+        controller.value = _isInteractive ? 1 : 0;
       } else if (_isInteractive) {
-        _animationController.forward();
+        controller.forward();
       } else {
-        _animationController.reverse();
+        controller.reverse();
       }
     }
     if (_isInteractive) {
@@ -364,11 +377,15 @@ class _VibeCardState extends ConsumerState<VibeCard>
                   // 主内容层
                   _buildMainContent(),
 
-                  // Bundle 扑克牌层叠展开层
-                  if (widget.entry.isBundle)
+                  // Bundle 扑克牌层叠展开层：触屏及非悬停静息态不挂载 5 张隐形子卡片
+                  if (widget.entry.isBundle &&
+                      !isTouch &&
+                      (_isInteractive ||
+                          (_animationController != null &&
+                              !_animationController!.isDismissed)))
                     FadeTransition(
-                      opacity: _fadeAnimation,
-                      child: _buildCardStack(),
+                      opacity: _fadeAnimation!,
+                      child: _buildCardStack(_animationController!),
                     ),
 
                   // 信息层
@@ -431,9 +448,8 @@ class _VibeCardState extends ConsumerState<VibeCard>
   }
 
   Widget _buildMainContent() {
-    final pixelRatio = MediaQuery.of(context).devicePixelRatio;
-    final cacheWidth = (widget.width * pixelRatio).toInt();
-    final cacheHeight = ((widget.height ?? widget.width) * pixelRatio).toInt();
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (widget.width * pixelRatio).round().clamp(1, 4096);
 
     return Container(
       color: ImageViewportSurface.background,
@@ -442,7 +458,6 @@ class _VibeCardState extends ConsumerState<VibeCard>
               _thumbnailData!,
               fit: BoxFit.cover,
               cacheWidth: cacheWidth,
-              cacheHeight: cacheHeight,
               gaplessPlayback: true,
               errorBuilder: (context, error, stackTrace) {
                 return Container(
@@ -471,7 +486,7 @@ class _VibeCardState extends ConsumerState<VibeCard>
   }
 
   /// 扑克牌层叠展开效果
-  Widget _buildCardStack() {
+  Widget _buildCardStack(AnimationController controller) {
     final previews = widget.entry.bundledVibePreviews?.toList() ?? [];
     if (previews.isEmpty) return const SizedBox.shrink();
 
@@ -481,9 +496,9 @@ class _VibeCardState extends ConsumerState<VibeCard>
     return Container(
       color: Colors.black.withValues(alpha: 0.7),
       child: AnimatedBuilder(
-        animation: _animationController,
+        animation: controller,
         builder: (context, child) {
-          final progress = _animationController.value;
+          final progress = controller.value;
           return _buildFanLayout(previews.take(count).toList(), progress);
         },
       ),
@@ -515,9 +530,8 @@ class _VibeCardState extends ConsumerState<VibeCard>
   Widget _buildSingleCard(Uint8List preview, double progress) {
     final cardWidth = widget.width * 0.65;
     final cardHeight = (widget.height ?? widget.width) * 0.75;
-    final pixelRatio = MediaQuery.of(context).devicePixelRatio;
-    final cacheWidth = (cardWidth * pixelRatio).toInt();
-    final cacheHeight = (cardHeight * pixelRatio).toInt();
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (cardWidth * pixelRatio).round().clamp(1, 4096);
 
     // 从收起状态到展开状态的动画
     final scale = 0.8 + (0.2 * progress);
@@ -554,7 +568,6 @@ class _VibeCardState extends ConsumerState<VibeCard>
               preview,
               fit: BoxFit.cover,
               cacheWidth: cacheWidth,
-              cacheHeight: cacheHeight,
               gaplessPlayback: true,
             ),
           ),
@@ -572,9 +585,8 @@ class _VibeCardState extends ConsumerState<VibeCard>
   ) {
     final cardWidth = widget.width * 0.55;
     final cardHeight = (widget.height ?? widget.width) * 0.7;
-    final pixelRatio = MediaQuery.of(context).devicePixelRatio;
-    final cacheWidth = (cardWidth * pixelRatio).toInt();
-    final cacheHeight = (cardHeight * pixelRatio).toInt();
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (cardWidth * pixelRatio).round().clamp(1, 4096);
 
     // 计算扇形角度
     const maxAngle = 0.5; // 最大展开角度（弧度）
@@ -626,7 +638,6 @@ class _VibeCardState extends ConsumerState<VibeCard>
                 preview,
                 fit: BoxFit.cover,
                 cacheWidth: cacheWidth,
-                cacheHeight: cacheHeight,
                 gaplessPlayback: true,
                 errorBuilder: (context, error, stackTrace) => Container(
                   color: ImageViewportSurface.background,

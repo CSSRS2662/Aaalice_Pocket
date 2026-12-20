@@ -4288,6 +4288,13 @@
   "preciseRef_addReference": "Add Reference",
   "preciseRef_clearAll": "Clear All",
   "preciseRef_remove": "Remove",
+  "preciseRef_addGroup": "New reference group",
+  "preciseRef_editGroup": "Edit reference group",
+  "preciseRef_groupName": "Group name",
+  "preciseRef_groupMembers": "Images in this group",
+  "preciseRef_ungroup": "Ungroup",
+  "preciseRef_groupPartiallyEnabled": "Some references enabled",
+  "preciseRef_groupEmpty": "Edit the group to add images.",
   "preciseRef_referenceType": "Reference Type",
   "preciseRef_strength": "Strength",
   "preciseRef_fidelity": "Fidelity",
@@ -7957,5 +7964,6 @@
   "tagLibrary_favoritesFirstHint": "In All, favorites get their own section at the top",
   "sendToHome_titleFor": "Send “{name}”",
   "@sendToHome_titleFor": {"placeholders": {"name": {"type": "String"}}},
-  "sendToHome_chooseTarget": "Choose where it goes"
+  "sendToHome_chooseTarget": "Choose where it goes",
+  "common_scrollToTop": "Back to top"
 }

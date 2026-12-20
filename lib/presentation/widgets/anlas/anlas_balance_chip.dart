@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../core/utils/localization_extension.dart';
 import '../../providers/cost_estimate_provider.dart';
 import '../../providers/subscription_provider.dart';
+import '../../providers/third_party_wallet_balance_provider.dart';
 import 'anlas_icon.dart';
 
 /// Anlas 余额显示芯片
@@ -38,9 +39,24 @@ class AnlasBalanceChip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    if (ref.watch(thirdPartyWalletEndpointProvider) != null) {
+      final balance = ref.watch(thirdPartyWalletBalanceProvider).asData?.value;
+      return InkWell(
+        onTap: () => ref.invalidate(thirdPartyWalletBalanceProvider),
+        borderRadius: BorderRadius.circular(8),
+        child: _ChipContainer(
+          compact: compact,
+          embedded: embedded,
+          child: Text(
+            balance ?? '-',
+            style: _numberStyle(theme.colorScheme.onSurface),
+          ),
+        ),
+      );
+    }
     final subscriptionState = ref.watch(subscriptionNotifierProvider);
     final estimatedCost = ref.watch(estimatedCostProvider);
-    final theme = Theme.of(context);
 
     return subscriptionState.map(
       initial: (_) => _buildPlaceholder(theme, compact),

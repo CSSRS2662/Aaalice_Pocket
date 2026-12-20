@@ -299,6 +299,48 @@ class AutocompleteUtils {
     return '${suffix.substring(0, insertIndex)}::${suffix.substring(insertIndex)}';
   }
 
+  /// 一次子树遍历同时计算光标定位所需的全部指标，并按需将光标滚入可见区域。
+  static ({bool isMultiline, Offset? cursorOffset, double lineHeight})
+  measureCursorMetrics({
+    required BuildContext context,
+    required TextEditingController controller,
+    required TextStyle? textStyle,
+    required EdgeInsetsGeometry? contentPadding,
+    int? maxLines,
+    bool expands = false,
+    bool revealCaret = false,
+  }) {
+    final renderEditable = _findRenderEditable(context);
+    if (revealCaret && renderEditable != null) {
+      final selection = renderEditable.selection;
+      if (selection != null && selection.isValid) {
+        final caret = renderEditable.getLocalRectForCaret(selection.extent);
+        renderEditable.showOnScreen(rect: caret.inflate(8));
+      }
+    }
+    final isMultiline = renderEditable != null
+        ? renderEditable.maxLines != 1
+        : expands || (maxLines ?? 1) > 1;
+    if (!isMultiline) {
+      return (isMultiline: false, cursorOffset: null, lineHeight: 0.0);
+    }
+    final cursorOffset = _computeCursorOffset(
+      context: context,
+      controller: controller,
+      textStyle: textStyle,
+      contentPadding: contentPadding,
+      renderEditable: renderEditable,
+    );
+    final lineHeight = renderEditable != null
+        ? renderEditable.preferredLineHeight
+        : _fallbackLineHeight(context, textStyle);
+    return (
+      isMultiline: true,
+      cursorOffset: cursorOffset,
+      lineHeight: lineHeight,
+    );
+  }
+
   /// 判断实际文本输入组件是否支持多行。
   static bool isMultilineTextInput({
     required BuildContext context,
@@ -318,6 +360,10 @@ class AutocompleteUtils {
   }) {
     final renderEditable = _findRenderEditable(context);
     if (renderEditable != null) return renderEditable.preferredLineHeight;
+    return _fallbackLineHeight(context, textStyle);
+  }
+
+  static double _fallbackLineHeight(BuildContext context, TextStyle? textStyle) {
     final effectiveStyle = textStyle ?? DefaultTextStyle.of(context).style;
     return (effectiveStyle.fontSize ?? 14) * (effectiveStyle.height ?? 1.2);
   }
@@ -340,6 +386,22 @@ class AutocompleteUtils {
     int? maxLines,
     bool expands = false,
   }) {
+    return _computeCursorOffset(
+      context: context,
+      controller: controller,
+      textStyle: textStyle,
+      contentPadding: contentPadding,
+      renderEditable: _findRenderEditable(context),
+    );
+  }
+
+  static Offset _computeCursorOffset({
+    required BuildContext context,
+    required TextEditingController controller,
+    required TextStyle? textStyle,
+    required EdgeInsetsGeometry? contentPadding,
+    required RenderEditable? renderEditable,
+  }) {
     final renderBox = context.findRenderObject() as RenderBox?;
     if (renderBox == null) return Offset.zero;
 
@@ -347,9 +409,6 @@ class AutocompleteUtils {
     if (cursorPosition < 0) {
       return Offset.zero;
     }
-
-    // 尝试找到 RenderEditable 以获取精确的光标位置
-    final renderEditable = _findRenderEditable(context);
 
     if (renderEditable != null) {
       // 使用 RenderEditable 获取精确的光标位置
@@ -360,8 +419,7 @@ class AutocompleteUtils {
       );
 
       // 获取 RenderEditable 相对于 renderBox 的位置
-      final editableBox = renderEditable;
-      final editableOffset = editableBox.localToGlobal(
+      final editableOffset = renderEditable.localToGlobal(
         Offset.zero,
         ancestor: renderBox,
       );
@@ -399,31 +457,35 @@ class AutocompleteUtils {
       text: TextSpan(text: text, style: effectiveStyle),
       textDirection: TextDirection.ltr,
     );
-    textPainter.layout(maxWidth: availableWidth);
+    try {
+      textPainter.layout(maxWidth: availableWidth);
 
-    final cursorOffset = textPainter.getOffsetForCaret(
-      TextPosition(offset: cursorPosition.clamp(0, text.length)),
-      Rect.zero,
-    );
+      final cursorOffset = textPainter.getOffsetForCaret(
+        TextPosition(offset: cursorPosition.clamp(0, text.length)),
+        Rect.zero,
+      );
 
-    final lineHeight = textPainter.preferredLineHeight;
-    final visibleHeight = renderBox.size.height - topPadding - bottomPadding;
+      final lineHeight = textPainter.preferredLineHeight;
+      final visibleHeight = renderBox.size.height - topPadding - bottomPadding;
 
-    // 估算滚动偏移
-    double scrollOffset = 0;
-    if (cursorOffset.dy > visibleHeight - lineHeight) {
-      scrollOffset = cursorOffset.dy - visibleHeight + lineHeight;
+      // 估算滚动偏移
+      double scrollOffset = 0;
+      if (cursorOffset.dy > visibleHeight - lineHeight) {
+        scrollOffset = cursorOffset.dy - visibleHeight + lineHeight;
+      }
+
+      final visibleCursorY = (cursorOffset.dy - scrollOffset).clamp(
+        0.0,
+        visibleHeight - lineHeight,
+      );
+
+      return Offset(
+        leftPadding + cursorOffset.dx,
+        topPadding + visibleCursorY + lineHeight,
+      );
+    } finally {
+      textPainter.dispose();
     }
-
-    final visibleCursorY = (cursorOffset.dy - scrollOffset).clamp(
-      0.0,
-      visibleHeight - lineHeight,
-    );
-
-    return Offset(
-      leftPadding + cursorOffset.dx,
-      topPadding + visibleCursorY + lineHeight,
-    );
   }
 
   static RenderEditable? _findRenderEditable(BuildContext context) {

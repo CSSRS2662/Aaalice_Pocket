@@ -503,6 +503,10 @@ class _VibeExportDialogAdvancedState
                           clipBehavior: Clip.antiAlias,
                           child: Image.memory(
                             preview,
+                            cacheWidth:
+                                (40 * MediaQuery.devicePixelRatioOf(context))
+                                    .round()
+                                    .clamp(1, 512),
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => Container(
                               color: theme.colorScheme.surfaceContainerHighest,
@@ -760,6 +764,10 @@ class _VibeExportDialogAdvancedState
                           clipBehavior: Clip.antiAlias,
                           child: Image.memory(
                             _selectedImagePreview!,
+                            cacheWidth:
+                                (60 * MediaQuery.devicePixelRatioOf(context))
+                                    .round()
+                                    .clamp(1, 512),
                             fit: BoxFit.cover,
                           ),
                         ),

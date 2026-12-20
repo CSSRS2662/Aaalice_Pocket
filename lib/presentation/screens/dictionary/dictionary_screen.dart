@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/localization_extension.dart';
+import '../../widgets/app_branch_visibility.dart';
 import '../character_library/character_library_view.dart';
 import '../tag_library_page/tag_library_page_screen.dart';
 import 'dictionary_tab_provider.dart';
@@ -15,6 +16,9 @@ class DictionaryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final tab = ref.watch(dictionaryTabProvider);
+    final parentVisible = AppBranchVisibility.of(context);
+    final entriesActive = tab == DictionaryTab.entries;
+    final charactersActive = tab == DictionaryTab.characters;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -50,9 +54,21 @@ class DictionaryScreen extends ConsumerWidget {
                 removeTop: true,
                 child: IndexedStack(
                   index: tab.index,
-                  children: const [
-                    TagLibraryPageScreen(showPageTitle: false),
-                    CharacterLibraryView(),
+                  children: [
+                    AppBranchVisibility(
+                      isVisible: parentVisible && entriesActive,
+                      child: TickerMode(
+                        enabled: entriesActive,
+                        child: const TagLibraryPageScreen(showPageTitle: false),
+                      ),
+                    ),
+                    AppBranchVisibility(
+                      isVisible: parentVisible && charactersActive,
+                      child: TickerMode(
+                        enabled: charactersActive,
+                        child: const CharacterLibraryView(),
+                      ),
+                    ),
                   ],
                 ),
               ),

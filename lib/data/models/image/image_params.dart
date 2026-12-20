@@ -47,6 +47,8 @@ class PreciseReference with _$PreciseReference {
 
     /// 是否参与下一次生成请求。
     @Default(true) bool enabled,
+
+    String? groupId,
   }) = _PreciseReference;
 }
 
@@ -257,6 +259,10 @@ class ImageParams with _$ImageParams {
     @Default([])
     @JsonKey(includeFromJson: false, includeToJson: false)
     List<PreciseReference> preciseReferences,
+
+    @Default({})
+    @JsonKey(includeFromJson: false, includeToJson: false)
+    Map<String, String> preciseReferenceGroupNames,
 
     // ========== 多角色参数 (仅 V4 模型) ==========
 

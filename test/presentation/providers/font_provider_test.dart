@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:nai_launcher/core/platform/platform_capabilities.dart';
 import 'package:nai_launcher/presentation/providers/font_provider.dart';
 
@@ -15,6 +16,24 @@ void main() {
     PlatformCapabilities.debugOverride = null;
     messenger.setMockMethodCallHandler(channel, null);
   });
+
+  test(
+    'font presets and restored preferences use the registered family names',
+    () {
+      expect(FontConfig.defaultFont.displayName, 'LXGW ZhenKai GB');
+      final googleFamilies = GoogleFonts.asMap();
+      for (final font in GoogleFontPresets.all) {
+        expect(googleFamilies, contains(font.fontFamily));
+        expect(font.displayName, font.fontFamily);
+        expect(FontConfig.fromKey(font.key).displayName, font.fontFamily);
+      }
+      expect(
+        FontConfig.fromKey('google:Source Code Pro').displayName,
+        'Source Code Pro',
+      );
+      expect(FontConfig.fromKey('google:Rajdhani').displayName, 'Rajdhani');
+    },
+  );
 
   test(
     'unsupported platforms omit the system font group and channel call',

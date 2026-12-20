@@ -77,6 +77,12 @@ class AgentChatPendingImageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final policy = context.interactionPolicy;
+    final thumbExtent = compactLayout ? 42.0 : 34.0;
+    final thumbCacheWidth =
+        (thumbExtent * MediaQuery.devicePixelRatioOf(context)).round().clamp(
+          1,
+          512,
+        );
     return Container(
       key: const ValueKey('agent-chat-pending-image-card'),
       width: compactLayout ? 190 : 220,
@@ -92,11 +98,12 @@ class AgentChatPendingImageCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
             child: Image.memory(
               image.bytes,
-              width: compactLayout ? 42 : 34,
-              height: compactLayout ? 42 : 34,
+              width: thumbExtent,
+              height: thumbExtent,
+              cacheWidth: thumbCacheWidth,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => SizedBox.square(
-                dimension: compactLayout ? 42 : 34,
+                dimension: thumbExtent,
                 child: const Icon(Icons.broken_image_outlined, size: 18),
               ),
             ),
@@ -201,16 +208,22 @@ class _AgentChatPendingResourceCardState
             future: _preview,
             builder: (context, snapshot) {
               final bytes = snapshot.data?.bytes;
+              final thumbExtent = widget.compactLayout ? 42.0 : 34.0;
               if (bytes != null && bytes.isNotEmpty) {
+                final thumbCacheWidth =
+                    (thumbExtent * MediaQuery.devicePixelRatioOf(context))
+                        .round()
+                        .clamp(1, 512);
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(7),
                   child: Image.memory(
                     bytes,
-                    width: widget.compactLayout ? 42 : 34,
-                    height: widget.compactLayout ? 42 : 34,
+                    width: thumbExtent,
+                    height: thumbExtent,
+                    cacheWidth: thumbCacheWidth,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => SizedBox.square(
-                      dimension: widget.compactLayout ? 42 : 34,
+                      dimension: thumbExtent,
                       child: const Icon(Icons.broken_image_outlined, size: 18),
                     ),
                   ),
@@ -335,6 +348,10 @@ class _AgentChatSentResourceCardState extends State<AgentChatSentResourceCard> {
                         bytes,
                         width: dimension,
                         height: dimension,
+                        cacheWidth:
+                            (dimension * MediaQuery.devicePixelRatioOf(context))
+                                .round()
+                                .clamp(1, 256),
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => SizedBox.square(
                           dimension: dimension,
@@ -964,11 +981,18 @@ class _PickerItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const fallbackPreview = Icon(Icons.bookmark_outline_rounded);
+    final previewCacheWidth =
+        (44 * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512);
     final preview = imageBytes != null
-        ? Image.memory(imageBytes!, fit: BoxFit.cover)
+        ? Image.memory(
+            imageBytes!,
+            cacheWidth: previewCacheWidth,
+            fit: BoxFit.cover,
+          )
         : imageFile != null
         ? Image.file(
             imageFile!,
+            cacheWidth: previewCacheWidth,
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => fallbackPreview,
           )

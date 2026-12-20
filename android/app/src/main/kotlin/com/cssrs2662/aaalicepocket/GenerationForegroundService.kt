@@ -16,13 +16,17 @@ class GenerationForegroundService : Service() {
     companion object {
         private const val channelId = "image_generation"
         private const val notificationId = 4101
+        private const val wakeLockTimeoutMs = 30L * 60L * 1000L
         private var running: GenerationForegroundService? = null
         private var progress: Progress? = null
 
         fun updateProgress(next: Progress?) {
             val firstProgress = progress == null && next != null
             progress = next
-            running?.refreshNotification(firstProgress)
+            running?.let { service ->
+                service.acquireWakeLock()
+                service.refreshNotification(firstProgress)
+            }
         }
 
         fun clearProgress() {
@@ -60,14 +64,19 @@ class GenerationForegroundService : Service() {
     }
 
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
+        val existing = wakeLock
+        if (existing != null) {
+            // Renew bounded timeout while active work continues.
+            existing.acquire(wakeLockTimeoutMs)
+            return
+        }
         val powerManager = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
             "$packageName:image_generation",
         ).apply {
             setReferenceCounted(false)
-            acquire()
+            acquire(wakeLockTimeoutMs)
         }
     }
 

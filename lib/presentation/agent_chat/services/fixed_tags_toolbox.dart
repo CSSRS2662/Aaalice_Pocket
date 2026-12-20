@@ -88,7 +88,10 @@ class FixedTagsToolbox {
               'mismatched': state.isMismatched(link),
             },
         ],
-        'projection': _projection(state, claimants.keys.toSet()),
+        'projection': _projection(
+          state,
+          state.characterOnlyFixedTags(claimants.keys.toSet()),
+        ),
         'can_undo': state.canUndo,
         'can_redo': state.canRedo,
       });

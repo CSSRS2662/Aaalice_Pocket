@@ -764,6 +764,9 @@ class _VibeExportDialogState extends ConsumerState<VibeExportDialog> {
           child: thumbnailData != null
               ? Image.memory(
                   thumbnailData,
+                  cacheWidth: (40 * MediaQuery.devicePixelRatioOf(context))
+                      .round()
+                      .clamp(1, 512),
                   fit: BoxFit.cover,
                   errorBuilder: (context, error, stackTrace) {
                     return Icon(

@@ -76,6 +76,8 @@ class LocalImageCard3D extends ConsumerStatefulWidget {
 }
 
 class _LocalImageCard3DState extends ConsumerState<LocalImageCard3D> {
+  static final RegExp _pathSeparatorRegex = RegExp(r'[/\\]');
+
   bool _isHovered = false;
   bool _isFocused = false;
   bool _isCopyingImage = false;
@@ -181,7 +183,7 @@ class _LocalImageCard3DState extends ConsumerState<LocalImageCard3D> {
         return;
       }
 
-      final sourceParts = sourceFile.path.split(RegExp(r'[/\\]'));
+      final sourceParts = sourceFile.path.split(_pathSeparatorRegex);
       final sourceName = sourceParts.isNotEmpty
           ? sourceParts.last
           : 'shared.png';
@@ -240,12 +242,11 @@ class _LocalImageCard3DState extends ConsumerState<LocalImageCard3D> {
     final colorScheme = theme.colorScheme;
     final interactionPolicy = context.interactionPolicy;
     final isTouch = interactionPolicy.usesTouchActionMenu;
-    final selectionMode =
-        CardSelectionScope.maybeOf(context)?.selection.isActive ?? false;
+    final selectionMode = CardSelectionScope.isActiveOf(context);
     final aspectRatio = widget.width / cardHeight;
     final buttonDirection = aspectRatio > 1.3 ? Axis.horizontal : Axis.vertical;
     final interactive = widget.onTap != null;
-    final fileName = widget.record.path.split(RegExp(r'[/\\]')).last;
+    final fileName = widget.record.path.split(_pathSeparatorRegex).last;
 
     Widget cardContent = GestureDetector(
       onTap: widget.onTap == null ? null : _handleCardTap,
@@ -348,27 +349,14 @@ class _LocalImageCard3DState extends ConsumerState<LocalImageCard3D> {
   Widget _buildImageLayer() => _buildOptimizedImage();
 
   Widget _buildLoadingPlaceholder() {
-    return Container(
-      color: Colors.grey[850],
+    final colorScheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.grey[600],
-                value: MediaQuery.disableAnimationsOf(context) ? 0.72 : null,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              context.l10n.common_loading,
-              style: TextStyle(color: Colors.grey[600], fontSize: 11),
-            ),
-          ],
+        child: Icon(
+          Icons.image_outlined,
+          size: 24,
+          color: colorScheme.onSurfaceVariant.withValues(alpha: 0.35),
         ),
       ),
     );

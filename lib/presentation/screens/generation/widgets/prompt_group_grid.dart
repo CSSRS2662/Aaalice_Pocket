@@ -49,7 +49,7 @@ class PromptGroupGrid extends StatefulWidget {
   static const double gap = 10;
   static const int maxColumns = 4;
 
-  /// The dot and cross take 88 of a tile, leaving room for the first tags.
+  /// Leaves room for the summary between the two controls.
   static const double defaultMinTileWidth = 160;
 
   @override

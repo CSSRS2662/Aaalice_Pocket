@@ -139,12 +139,15 @@ class _SplashStatus extends StatelessWidget {
     return AnimatedOpacity(
       opacity: warmupState.isComplete ? 0 : 1,
       duration: const Duration(milliseconds: 200),
-      child: const SizedBox.square(
-        dimension: 22,
-        child: CircularProgressIndicator(
-          key: ValueKey('splash-spinner'),
-          strokeWidth: 2.4,
-          color: SplashScreen.accentColor,
+      child: TickerMode(
+        enabled: !warmupState.isComplete,
+        child: const SizedBox.square(
+          dimension: 22,
+          child: CircularProgressIndicator(
+            key: ValueKey('splash-spinner'),
+            strokeWidth: 2.4,
+            color: SplashScreen.accentColor,
+          ),
         ),
       ),
     );

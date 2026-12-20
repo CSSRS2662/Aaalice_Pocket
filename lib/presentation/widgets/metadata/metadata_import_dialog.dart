@@ -4,8 +4,9 @@ import '../../../../core/enums/precise_ref_type.dart';
 import '../../../../core/utils/localization_extension.dart';
 import '../../../../data/models/gallery/nai_image_metadata.dart';
 import '../../../../data/models/metadata/metadata_import_options.dart';
-import '../../utils/fixed_tag_import_resolution.dart';
 import '../../adaptive/adaptive_presenter.dart';
+import '../../services/image_generation_reuse_preferences.dart';
+import '../../utils/fixed_tag_import_resolution.dart';
 import '../common/adaptive_dialog_frame.dart';
 import '../common/translated_tag_text.dart';
 
@@ -17,12 +18,14 @@ class MetadataImportDialog extends StatefulWidget {
   final NaiImageMetadata metadata;
   final ScrollController? scrollController;
   final FixedTagImportResolution? fixedTagResolution;
+  final MetadataImportOptions? initialOptions;
 
   const MetadataImportDialog({
     super.key,
     required this.metadata,
     this.scrollController,
     this.fixedTagResolution,
+    this.initialOptions,
   });
 
   /// 显示对话框并返回用户选择的导入选项
@@ -30,8 +33,17 @@ class MetadataImportDialog extends StatefulWidget {
     BuildContext context, {
     required NaiImageMetadata metadata,
     FixedTagImportResolution? fixedTagResolution,
-  }) {
-    return AdaptivePresenter.showForm<MetadataImportOptions>(
+    ImageGenerationReusePreferences? preferences,
+  }) async {
+    final remembered = preferences?.read() ?? const {};
+    var initialOptions = MetadataImportOptions.all();
+    for (final option in MetadataGenerationOption.values) {
+      if (remembered[option.name] case final bool selected) {
+        initialOptions = option.select(initialOptions, selected);
+      }
+    }
+
+    final options = await AdaptivePresenter.showForm<MetadataImportOptions>(
       context: context,
       dialogWidth: 560,
       titleBuilder: (context) {
@@ -58,8 +70,17 @@ class MetadataImportDialog extends StatefulWidget {
         metadata: metadata,
         fixedTagResolution: fixedTagResolution,
         scrollController: scrollController,
+        initialOptions: initialOptions,
       ),
     );
+    if (options != null && preferences != null) {
+      await preferences.remember({
+        for (final option in MetadataGenerationOption.values)
+          if (option.availableFor(metadata))
+            option.name: option.isSelected(options),
+      });
+    }
+    return options;
   }
 
   @override
@@ -72,7 +93,7 @@ class _MetadataImportDialogState extends State<MetadataImportDialog> {
   @override
   void initState() {
     super.initState();
-    _options = MetadataImportOptions.all();
+    _options = widget.initialOptions ?? MetadataImportOptions.all();
     // 初始化选择列表
     _initializeSelections();
   }
@@ -688,7 +709,6 @@ class _MetadataImportDialogState extends State<MetadataImportDialog> {
   /// 构建生成参数分组
   Widget _buildGenerationSection() {
     final l10n = context.l10n;
-    final options = _buildGenerationImportOptions();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,129 +718,46 @@ class _MetadataImportDialogState extends State<MetadataImportDialog> {
         Wrap(
           spacing: 8,
           runSpacing: 4,
-          children: options
-              .where((option) => option.hasData)
-              .map(
-                (option) => _buildCompactCheckbox(
-                  label: option.label,
-                  value: option.value,
-                  hasData: option.hasData,
-                  onChanged: option.onChanged,
+          children: [
+            for (final option in MetadataGenerationOption.values)
+              if (option.availableFor(widget.metadata))
+                _buildCompactCheckbox(
+                  label: _generationOptionLabel(option),
+                  value: option.isSelected(_options),
+                  onChanged: (value) =>
+                      setState(() => _options = option.select(_options, value)),
                 ),
-              )
-              .toList(),
+          ],
         ),
       ],
     );
   }
 
-  List<_GenerationImportOption> _buildGenerationImportOptions() {
+  String _generationOptionLabel(MetadataGenerationOption option) {
     final l10n = context.l10n;
-    final metadata = widget.metadata;
-
-    return [
-      _GenerationImportOption(
-        label: l10n.generation_seed,
-        value: _options.importSeed,
-        hasData: metadata.seed != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importSeed: v)),
+    return switch (option) {
+      MetadataGenerationOption.seed => l10n.generation_seed,
+      MetadataGenerationOption.steps => _labelBeforeColon(
+        l10n.generation_steps(''),
       ),
-      _GenerationImportOption(
-        label: _labelBeforeColon(l10n.generation_steps('')),
-        value: _options.importSteps,
-        hasData: metadata.steps != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importSteps: v)),
+      MetadataGenerationOption.scale => _labelBeforeColon(
+        l10n.generation_cfgScale(''),
       ),
-      _GenerationImportOption(
-        label: _labelBeforeColon(l10n.generation_cfgScale('')),
-        value: _options.importScale,
-        hasData: metadata.scale != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importScale: v)),
+      MetadataGenerationOption.size => l10n.generation_imageSize,
+      MetadataGenerationOption.sampler => l10n.generation_sampler,
+      MetadataGenerationOption.model => l10n.generation_model,
+      MetadataGenerationOption.smea => l10n.generation_smea,
+      MetadataGenerationOption.smeaDyn => l10n.generation_smeaDyn,
+      MetadataGenerationOption.varietyPlus => 'Variety+',
+      MetadataGenerationOption.noiseSchedule => l10n.generation_noiseSchedule,
+      MetadataGenerationOption.cfgRescale => _labelBeforeColon(
+        l10n.generation_cfgRescale(''),
       ),
-      _GenerationImportOption(
-        label: l10n.generation_imageSize,
-        value: _options.importSize,
-        hasData: metadata.width != null && metadata.height != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importSize: v)),
-      ),
-      _GenerationImportOption(
-        label: l10n.generation_sampler,
-        value: _options.importSampler,
-        hasData: metadata.sampler != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importSampler: v)),
-      ),
-      _GenerationImportOption(
-        label: l10n.generation_model,
-        value: _options.importModel,
-        hasData: metadata.effectiveModel != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importModel: v)),
-      ),
-      _GenerationImportOption(
-        label: l10n.generation_smea,
-        value: _options.importSmea,
-        hasData: metadata.smea == true || metadata.smeaDyn == true,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importSmea: v)),
-      ),
-      _GenerationImportOption(
-        label: l10n.generation_smeaDyn,
-        value: _options.importSmeaDyn,
-        hasData: metadata.smeaDyn == true,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importSmeaDyn: v)),
-      ),
-      _GenerationImportOption(
-        label: 'Variety+',
-        value: _options.importVarietyPlus,
-        hasData: metadata.varietyPlus != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importVarietyPlus: v)),
-      ),
-      _GenerationImportOption(
-        label: l10n.generation_noiseSchedule,
-        value: _options.importNoiseSchedule,
-        hasData: metadata.noiseSchedule != null,
-        onChanged: (v) => setState(
-          () => _options = _options.copyWith(importNoiseSchedule: v),
-        ),
-      ),
-      _GenerationImportOption(
-        label: _labelBeforeColon(l10n.generation_cfgRescale('')),
-        value: _options.importCfgRescale,
-        hasData: metadata.cfgRescale != null && metadata.cfgRescale! > 0,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importCfgRescale: v)),
-      ),
-      _GenerationImportOption(
-        label: l10n.qualityTags_label,
-        value: _options.importQualityToggle,
-        hasData: metadata.qualityToggle != null,
-        onChanged: (v) => setState(
-          () => _options = _options.copyWith(importQualityToggle: v),
-        ),
-      ),
-      _GenerationImportOption(
-        label: l10n.ucPreset_label,
-        value: _options.importUcPreset,
-        hasData: metadata.ucPreset != null,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(importUcPreset: v)),
-      ),
-      _GenerationImportOption(
-        label: l10n.generation_transparentBackground,
-        value: _options.importTransparentBackground,
-        hasData: metadata.transparentBackground != null,
-        onChanged: (v) => setState(
-          () => _options = _options.copyWith(importTransparentBackground: v),
-        ),
-      ),
-    ];
+      MetadataGenerationOption.qualityToggle => l10n.qualityTags_label,
+      MetadataGenerationOption.ucPreset => l10n.ucPreset_label,
+      MetadataGenerationOption.transparentBackground =>
+        l10n.generation_transparentBackground,
+    };
   }
 
   /// 构建分组标题
@@ -967,7 +904,6 @@ class _MetadataImportDialogState extends State<MetadataImportDialog> {
   Widget _buildCompactCheckbox({
     required String label,
     required bool value,
-    required bool hasData,
     required ValueChanged<bool> onChanged,
   }) {
     final theme = Theme.of(context);
@@ -976,21 +912,16 @@ class _MetadataImportDialogState extends State<MetadataImportDialog> {
       label: Text(
         label,
         style: theme.textTheme.bodySmall?.copyWith(
-          color: hasData
-              ? value
-                    ? theme.colorScheme.onPrimaryContainer
-                    : theme.colorScheme.onSurface
-              : theme.colorScheme.onSurfaceVariant,
+          color: value
+              ? theme.colorScheme.onPrimaryContainer
+              : theme.colorScheme.onSurface,
         ),
       ),
-      selected: value && hasData,
-      onSelected: hasData ? onChanged : null,
+      selected: value,
+      onSelected: onChanged,
       showCheckmark: true,
       backgroundColor: theme.colorScheme.surfaceContainerHighest,
       selectedColor: theme.colorScheme.primaryContainer,
-      disabledColor: theme.colorScheme.surfaceContainerHighest.withValues(
-        alpha: 0.5,
-      ),
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
     );
@@ -1007,18 +938,4 @@ class _MetadataImportDialogState extends State<MetadataImportDialog> {
     if (colonIndex < 0) return text.trim();
     return text.substring(0, colonIndex).trim();
   }
-}
-
-class _GenerationImportOption {
-  const _GenerationImportOption({
-    required this.label,
-    required this.value,
-    required this.hasData,
-    required this.onChanged,
-  });
-
-  final String label;
-  final bool value;
-  final bool hasData;
-  final ValueChanged<bool> onChanged;
 }

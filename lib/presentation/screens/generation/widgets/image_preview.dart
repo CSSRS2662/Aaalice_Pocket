@@ -27,7 +27,6 @@ import '../../../../core/utils/localization_extension.dart';
 import '../../../../core/utils/nai_resolution_adapter.dart';
 import '../../../../core/utils/prompt_preset_resolution.dart';
 import '../../../../core/utils/vibe_file_parser.dart';
-import '../../../../data/models/fixed_tag/fixed_tag_usage_snapshot.dart';
 import '../../../../data/models/image/image_stream_chunk.dart';
 import '../../../providers/alias_resolver_service.dart';
 import '../../../adaptive/window_size_class.dart';
@@ -50,6 +49,7 @@ import '../../../providers/shortcuts_provider.dart';
 import '../../../providers/uc_preset_provider.dart';
 import '../../../services/image_workflow_launcher.dart';
 import '../../../services/image_metadata_import_workflow.dart';
+import '../../../widgets/app_branch_visibility.dart';
 import '../../../widgets/character/character_position_canvas.dart';
 import '../../../widgets/common/app_toast.dart';
 import '../../../widgets/common/album_save_feedback.dart';
@@ -122,7 +122,9 @@ class PreviewNavShortcuts extends ConsumerWidget {
 
 /// 图像预览组件
 class ImagePreviewWidget extends ConsumerStatefulWidget {
-  const ImagePreviewWidget({super.key});
+  const ImagePreviewWidget({super.key, this.presentationProvider});
+
+  final ProviderListenable<ImageGenerationState>? presentationProvider;
 
   /// Resolves a grid that never squeezes preview cards below their usable size.
   @visibleForTesting
@@ -147,17 +149,53 @@ class ImagePreviewWidget extends ConsumerStatefulWidget {
   ConsumerState<ImagePreviewWidget> createState() => _ImagePreviewWidgetState();
 }
 
+typedef _PreviewContentStructure = ({
+  GenerationStatus status,
+  bool isGenerating,
+  bool preparingCanvas,
+  String? errorMessage,
+  int totalImages,
+  int activeSeed,
+  int? batchWidth,
+  int? batchHeight,
+  GenerationPanelImages panelImages,
+  int visibleStreamSlotCount,
+});
+
 class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
+  ProviderListenable<ImageGenerationState> get _presentationProvider =>
+      widget.presentationProvider ?? imageGenerationNotifierProvider;
+
   bool _preparingCanvas(ImageGenerationState state) =>
       state.isPreparing &&
       (state.status == GenerationStatus.idle ||
           (state.currentImage > 0 && state.totalImages > 0));
 
+  _PreviewContentStructure _selectContentStructure(ImageGenerationState state) {
+    final completedCount = state.currentImages.length;
+    var visibleSlots = 0;
+    for (final slot in state.streamPreviewSlots) {
+      if (slot.imageNumber > completedCount) visibleSlots++;
+    }
+    return (
+      status: state.status,
+      isGenerating: state.isGenerating,
+      preparingCanvas: _preparingCanvas(state),
+      errorMessage: state.errorMessage,
+      totalImages: state.totalImages,
+      activeSeed: state.activeSeed,
+      batchWidth: state.batchWidth,
+      batchHeight: state.batchHeight,
+      panelImages: state.panelImages,
+      visibleStreamSlotCount: visibleSlots,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // 外壳只随图像集合变化重建；流式预览帧由内层 Consumer 单独承担。
     final panelImages = ref.watch(
-      imageGenerationNotifierProvider.select(selectGenerationPanelImages),
+      _presentationProvider.select(selectGenerationPanelImages),
     );
     final theme = Theme.of(context);
     final selection = ref.watch(generationImageCardSelectionProvider);
@@ -218,7 +256,11 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
                             builder: (context, ref, _) => _buildContent(
                               context,
                               ref,
-                              ref.watch(imageGenerationNotifierProvider),
+                              ref.watch(
+                                _presentationProvider.select(
+                                  _selectContentStructure,
+                                ),
+                              ),
                               theme,
                             ),
                           ),
@@ -252,15 +294,15 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
   Widget _buildContent(
     BuildContext context,
     WidgetRef ref,
-    ImageGenerationState state,
+    _PreviewContentStructure state,
     ThemeData theme,
   ) {
     final dimensions = ref.watch(
       generationParamsNotifierProvider.select(selectPreviewDimensionsViewData),
     );
-    final busy = state.isGenerating || _preparingCanvas(state);
+    final busy = state.isGenerating || state.preparingCanvas;
     final finishedSingle = state.isGenerating && state.totalImages == 1
-        ? state.currentImages.singleOrNull
+        ? state.panelImages.currentImages.singleOrNull
         : null;
     final generating = busy && finishedSingle == null;
     final hasError = !busy && state.status == GenerationStatus.error;
@@ -272,12 +314,12 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
     final image =
         finishedSingle ??
         (!busy && !hasError && !showCharacterCanvas
-            ? _singleDisplayImage(ref, state)
+            ? _singleDisplayImage(ref, state.panelImages)
             : null);
     final infoImage =
         image ??
         (!generating && !hasError && !showCharacterCanvas
-            ? state.displayImages.firstOrNull
+            ? state.panelImages.displayImages.firstOrNull
             : null);
     final width = generating
         ? state.batchWidth ?? dimensions.width
@@ -292,10 +334,10 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
     final bool grid;
 
     if (generating) {
-      final previewSlots = _visibleStreamPreviewSlots(state);
       grid =
           state.isGenerating &&
-          (state.currentImages.isNotEmpty || previewSlots.length > 1);
+          (state.panelImages.currentImages.isNotEmpty ||
+              state.visibleStreamSlotCount > 1);
       canvas = grid
           ? _buildGeneratingWithCompletedImages(
               context,
@@ -306,7 +348,6 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
               height,
             )
           : _buildSingleGeneratingState(
-              state,
               width,
               height,
               preparing: !state.isGenerating,
@@ -329,7 +370,7 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
         _ when grid => _buildMultiImageGrid(
           context,
           ref,
-          state.displayImages,
+          state.panelImages.displayImages,
           theme,
         ),
         _ => _buildEmptyState(theme, context),
@@ -361,52 +402,31 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
 
   GeneratedImage? _singleDisplayImage(
     WidgetRef ref,
-    ImageGenerationState state,
+    GenerationPanelImages panelImages,
   ) {
     final behavior = ref.watch(historyClickBehaviorNotifierProvider);
     if (behavior == HistoryClickBehavior.selectPreview) {
       final selectedId = ref.watch(generationPreviewSelectionProvider);
-      final selectedImage = state.findImageById(selectedId);
+      final selectedImage = panelImages.findImageById(selectedId);
       if (selectedImage != null) return selectedImage;
     }
-    return state.displayImages.length == 1 ? state.displayImages.single : null;
+    return panelImages.displayImages.length == 1
+        ? panelImages.displayImages.single
+        : null;
   }
 
-  List<StreamPreviewSlot> _visibleStreamPreviewSlots(
-    ImageGenerationState state,
-  ) {
-    final completedCount = state.currentImages.length;
-    return [
-      for (final slot in state.streamPreviewSlots)
-        if (slot.imageNumber > completedCount) slot,
-    ]..sort((a, b) => a.imageNumber.compareTo(b.imageNumber));
-  }
-
-  Widget _buildGeneratingCard({
+  Widget _buildStreamingGeneratingCard({
+    required int slotIndex,
     required int imageWidth,
     required int imageHeight,
-    required int currentImage,
-    required int totalImages,
-    required double progress,
-    required int retryAttempt,
-    required int maxRetries,
-    ImagePostprocessPhase? postprocessPhase,
-    Uint8List? streamPreview,
-    FocusedStreamPreviewPlacement? focusedPreviewPlacement,
+    bool preparing = false,
   }) {
-    return SelectableImageCard(
-      isGenerating: true,
-      currentImage: currentImage,
-      totalImages: totalImages,
-      retryAttempt: retryAttempt,
-      maxRetries: maxRetries,
-      progress: progress,
-      postprocessPhase: postprocessPhase,
-      streamPreview: streamPreview,
-      focusedPreviewPlacement: focusedPreviewPlacement,
+    return _PreviewStreamingCard(
+      presentationProvider: _presentationProvider,
+      slotIndex: slotIndex,
+      preparing: preparing,
       imageWidth: imageWidth,
       imageHeight: imageHeight,
-      enableSelection: false,
     );
   }
 
@@ -455,14 +475,15 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
   Widget _buildGeneratingWithCompletedImages(
     BuildContext context,
     WidgetRef ref,
-    ImageGenerationState state,
+    _PreviewContentStructure state,
     ThemeData theme,
     int imageWidth,
     int imageHeight,
   ) {
-    final completedImages = state.currentImages;
-    final previewSlots = _visibleStreamPreviewSlots(state);
-    final generatingCount = previewSlots.isNotEmpty ? previewSlots.length : 1;
+    final completedImages = state.panelImages.currentImages;
+    final generatingCount = state.visibleStreamSlotCount > 0
+        ? state.visibleStreamSlotCount
+        : 1;
     final totalItems = completedImages.length + generatingCount;
     final aspectRatio = imageWidth / imageHeight;
 
@@ -496,33 +517,10 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
             }
 
             final generationIndex = index - completedImages.length;
-            if (previewSlots.isNotEmpty &&
-                generationIndex < previewSlots.length) {
-              final slot = previewSlots[generationIndex];
-              return _buildGeneratingCard(
-                imageWidth: imageWidth,
-                imageHeight: imageHeight,
-                currentImage: slot.imageNumber,
-                totalImages: slot.totalImages,
-                progress: slot.progress,
-                retryAttempt: slot.retryAttempt,
-                maxRetries: slot.maxRetries,
-                postprocessPhase: slot.postprocessPhase,
-                streamPreview: slot.previewBytes,
-                focusedPreviewPlacement: slot.focusedPreviewPlacement,
-              );
-            }
-
-            return _buildGeneratingCard(
+            return _buildStreamingGeneratingCard(
+              slotIndex: generationIndex,
               imageWidth: imageWidth,
               imageHeight: imageHeight,
-              currentImage: state.currentImage,
-              totalImages: state.totalImages,
-              progress: state.progress,
-              retryAttempt: state.retryAttempt,
-              maxRetries: state.maxRetries,
-              streamPreview: state.streamPreview,
-              focusedPreviewPlacement: state.focusedPreviewPlacement,
             );
           },
         );
@@ -532,31 +530,18 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
 
   /// 生成中的居中显示（无已完成图像时）
   Widget _buildSingleGeneratingState(
-    ImageGenerationState state,
     int imageWidth,
     int imageHeight, {
     required bool preparing,
   }) {
     final aspectRatio = imageWidth / imageHeight;
-    final slot = preparing
-        ? null
-        : _visibleStreamPreviewSlots(state).firstOrNull;
     return _buildSingleAspectRatioCard(
       aspectRatio: aspectRatio,
-      child: _buildGeneratingCard(
+      child: _buildStreamingGeneratingCard(
+        slotIndex: 0,
         imageWidth: imageWidth,
         imageHeight: imageHeight,
-        currentImage: slot?.imageNumber ?? state.currentImage,
-        totalImages: slot?.totalImages ?? state.totalImages,
-        progress: slot?.progress ?? state.progress,
-        retryAttempt: slot?.retryAttempt ?? state.retryAttempt,
-        maxRetries: slot?.maxRetries ?? state.maxRetries,
-        postprocessPhase: slot?.postprocessPhase,
-        streamPreview: preparing
-            ? null
-            : slot?.previewBytes ?? state.streamPreview,
-        focusedPreviewPlacement:
-            slot?.focusedPreviewPlacement ?? state.focusedPreviewPlacement,
+        preparing: preparing,
       ),
     );
   }
@@ -646,10 +631,11 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
     final imageBytes = image.bytes;
     final canUseAsInput = image.canUseAsGenerationInput;
     final isFailedSnapshot = image.isFailedStreamSnapshot;
-    final isCurrentRound = ref
-        .watch(imageGenerationNotifierProvider)
-        .currentImages
-        .any((item) => item.id == image.id);
+    final isCurrentRound = ref.watch(
+      _presentationProvider.select(
+        (state) => state.currentImages.any((item) => item.id == image.id),
+      ),
+    );
     // 新生成的图通常不在图库当前页，收藏状态按文件单独读取。
     final isFavorite = watchImageFavorite(ref, image.filePath);
 
@@ -664,7 +650,7 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
         style: ref.watch(previewTransparencyNotifierProvider),
       ),
       completionPreview: ref.watch(
-        imageGenerationNotifierProvider.select(
+        _presentationProvider.select(
           (state) => state.completionPreviews[image.id],
         ),
       ),
@@ -1180,8 +1166,7 @@ class _ImagePreviewWidgetState extends ConsumerState<ImagePreviewWidget> {
         preserveOriginalBytes: image.preserveOriginalBytesOnSave,
         fixedTagUsageSnapshot: capturedFixedTags,
         rebuiltFixedTagUsageSnapshot:
-            capturedFixedTags ??
-            FixedTagUsageSnapshot.capture(fixedTagsState.entries),
+            capturedFixedTags ?? fixedTagsState.captureUsage(),
         rebuild: rebuildBytes,
       );
       final saved = await album.save(
@@ -1292,4 +1277,86 @@ List<GeneratedImage> _detailSequenceForPreviewTap(
     return state.currentImages;
   }
   return state.detailSequenceFor(selectedImage);
+}
+
+typedef _StreamingCardFrame = ({
+  int currentImage,
+  int totalImages,
+  double progress,
+  int retryAttempt,
+  int maxRetries,
+  ImagePostprocessPhase? postprocessPhase,
+  Uint8List? streamPreview,
+  FocusedStreamPreviewPlacement? focusedPreviewPlacement,
+});
+
+/// 仅订阅单个生成槽位的流式预览与进度，避免流式帧重建外层画布与信息栏；
+/// 当面板处于隐藏分支/隐藏页签时暂停订阅流式帧，切回可见后自动同步最新帧。
+class _PreviewStreamingCard extends ConsumerWidget {
+  const _PreviewStreamingCard({
+    required this.presentationProvider,
+    required this.slotIndex,
+    required this.preparing,
+    required this.imageWidth,
+    required this.imageHeight,
+  });
+
+  final ProviderListenable<ImageGenerationState> presentationProvider;
+  final int slotIndex;
+  final bool preparing;
+  final int imageWidth;
+  final int imageHeight;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isVisible =
+        AppBranchVisibility.of(context) && TickerMode.valuesOf(context).enabled;
+    if (!isVisible) {
+      return const SizedBox.shrink();
+    }
+
+    final frame = ref.watch(
+      presentationProvider.select<_StreamingCardFrame>((state) {
+        StreamPreviewSlot? slot;
+        if (!preparing) {
+          final completedCount = state.currentImages.length;
+          final visibleSlots = [
+            for (final item in state.streamPreviewSlots)
+              if (item.imageNumber > completedCount) item,
+          ]..sort((a, b) => a.imageNumber.compareTo(b.imageNumber));
+          if (slotIndex < visibleSlots.length) {
+            slot = visibleSlots[slotIndex];
+          }
+        }
+        return (
+          currentImage: slot?.imageNumber ?? state.currentImage,
+          totalImages: slot?.totalImages ?? state.totalImages,
+          progress: slot?.progress ?? state.progress,
+          retryAttempt: slot?.retryAttempt ?? state.retryAttempt,
+          maxRetries: slot?.maxRetries ?? state.maxRetries,
+          postprocessPhase: slot?.postprocessPhase,
+          streamPreview: preparing
+              ? null
+              : slot?.previewBytes ?? state.streamPreview,
+          focusedPreviewPlacement:
+              slot?.focusedPreviewPlacement ?? state.focusedPreviewPlacement,
+        );
+      }),
+    );
+
+    return SelectableImageCard(
+      isGenerating: true,
+      currentImage: frame.currentImage,
+      totalImages: frame.totalImages,
+      retryAttempt: frame.retryAttempt,
+      maxRetries: frame.maxRetries,
+      progress: frame.progress,
+      postprocessPhase: frame.postprocessPhase,
+      streamPreview: frame.streamPreview,
+      focusedPreviewPlacement: frame.focusedPreviewPlacement,
+      imageWidth: imageWidth,
+      imageHeight: imageHeight,
+      enableSelection: false,
+    );
+  }
 }

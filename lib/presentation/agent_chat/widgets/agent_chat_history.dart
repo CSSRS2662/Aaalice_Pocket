@@ -57,10 +57,12 @@ class AgentChatThreadViewport extends StatefulWidget {
 
 class _AgentChatThreadViewportState extends State<AgentChatThreadViewport> {
   static const _retainedTurnCount = 6;
+  static const _maxKeptAliveTurns = 16;
   static const _historyPageSize = 8;
   static const _overscanExtent = 900.0;
   static const _estimatedTurnHeight = 180.0;
   static const _fullMeasureExtent = 100000.0;
+  static const _expandedHistoryMeasureExtent = 4800.0;
 
   final Map<Object, GlobalKey> _turnKeys = {};
   final Map<Object, double> _measuredHeights = {};
@@ -360,7 +362,11 @@ class _AgentChatThreadViewportState extends State<AgentChatThreadViewport> {
                   controller: widget.controller.scrollController,
                   reverse: true,
                   scrollCacheExtent: ScrollCacheExtent.pixels(
-                    _measureWholeWindow ? _fullMeasureExtent : _overscanExtent,
+                    _measureWholeWindow
+                        ? (_visibleTurnCount <= _retainedTurnCount
+                              ? _fullMeasureExtent
+                              : _expandedHistoryMeasureExtent)
+                        : _overscanExtent,
                   ),
                   slivers: [
                     SliverPadding(
@@ -412,6 +418,7 @@ class _AgentChatThreadViewportState extends State<AgentChatThreadViewport> {
       final turn = widget.turns[turnIndex];
       final identity = _identityFor(turn);
       return _RetainedTurn(
+        keepAlive: reverseTurnIndex < _maxKeptAliveTurns,
         child: _MeasureSize(
           key: _keyFor(turn),
           onChange: (size) => _measuredHeights[identity] = size.height,
@@ -544,8 +551,9 @@ class _TurnGutter extends StatelessWidget {
 }
 
 class _RetainedTurn extends StatefulWidget {
-  const _RetainedTurn({required this.child});
+  const _RetainedTurn({required this.keepAlive, required this.child});
 
+  final bool keepAlive;
   final Widget child;
 
   @override
@@ -555,7 +563,15 @@ class _RetainedTurn extends StatefulWidget {
 class _RetainedTurnState extends State<_RetainedTurn>
     with AutomaticKeepAliveClientMixin {
   @override
-  bool get wantKeepAlive => true;
+  bool get wantKeepAlive => widget.keepAlive;
+
+  @override
+  void didUpdateWidget(covariant _RetainedTurn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.keepAlive != widget.keepAlive) {
+      updateKeepAlive();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

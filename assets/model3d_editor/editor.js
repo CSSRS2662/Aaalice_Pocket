@@ -37,14 +37,17 @@ window.addEventListener('flutterInAppWebViewPlatformReady', announceReady);
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({
-    canvas, alpha: true, preserveDrawingBuffer: true, antialias: true,
+    canvas, alpha: true, preserveDrawingBuffer: false, antialias: true,
   });
 } catch (e) {
   webglError = 'webgl_unavailable: ' + String(e && e.message || e);
   announceReady(); // 启动轮询以上报错误
   throw e; // 中断初始化
 }
-renderer.setPixelRatio(window.devicePixelRatio);
+function viewportPixelRatio() {
+  return Math.min(window.devicePixelRatio || 1, 2);
+}
+renderer.setPixelRatio(viewportPixelRatio());
 
 const scene = new THREE.Scene();
 
@@ -108,6 +111,29 @@ window.naiEditor = {
   },
 };
 
+// ---- 按需渲染调度(静置时零 rAF 功耗) ----
+let renderScheduled = false;
+function renderNow() {
+  renderScheduled = false;
+  if (document.hidden) return;
+  controls.update();
+  if (typeof boneMarkers !== 'undefined' && boneMarkers.visible) {
+    syncBoneMarkers();
+  }
+  renderer.render(scene, camera);
+}
+
+function scheduleRender() {
+  if (renderScheduled || document.hidden) return;
+  renderScheduled = true;
+  requestAnimationFrame(renderNow);
+}
+
+controls.addEventListener('change', scheduleRender);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) scheduleRender();
+});
+
 ctx.lightParams = { intensity: 1.6, azimuth: 37, elevation: 50 };
 
 function applyLight({ intensity, azimuth, elevation }) {
@@ -121,6 +147,7 @@ function applyLight({ intensity, azimuth, elevation }) {
     r * Math.sin(el),
     r * Math.cos(el) * Math.cos(az),
   );
+  scheduleRender();
 }
 applyLight(ctx.lightParams);
 
@@ -151,24 +178,21 @@ window.addEventListener('keydown', (event) => {
   camera.position.add(delta);
   controls.target.add(delta);
   controls.update();
+  scheduleRender();
 });
 
-// ---- 尺寸与渲染循环 ----
+// ---- 尺寸适配 ----
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (w === 0 || h === 0) return;
+  renderer.setPixelRatio(viewportPixelRatio());
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  scheduleRender();
 }
 window.addEventListener('resize', resize);
 resize();
-
-renderer.setAnimationLoop(() => {
-  controls.update();
-  syncBoneMarkers();
-  renderer.render(scene, camera);
-});
 
 // ---- 模型加载 ----
 function clearCurrentModel() {
@@ -193,6 +217,7 @@ function clearCurrentModel() {
   ctx.skinnedMeshes = [];
   ctx.restPose = null;
   undoStack.length = 0; // 换模型时废弃旧快照,防止跨模型恢复污染
+  scheduleRender();
 }
 
 function collectBones() {
@@ -281,8 +306,13 @@ scene.add(gizmoHelper);
 transformControls.addEventListener('dragging-changed', (event) => {
   controls.enabled = !event.value;
   if (event.value) pushUndoSnapshot(); // 拖拽开始时记快照
+  scheduleRender();
 });
-transformControls.addEventListener('objectChange', markDirty);
+transformControls.addEventListener('change', scheduleRender);
+transformControls.addEventListener('objectChange', () => {
+  markDirty();
+  scheduleRender();
+});
 
 // 骨骼标记球:挂在 helpers 下(渲染输出时随 helpers 整组隐藏),
 // visible 由 pose 模式独立控制(嵌套 visible 为 AND 关系)。
@@ -322,11 +352,13 @@ function rebuildBoneMarkers() {
   }
 }
 
+const _boneWorldPos = new THREE.Vector3();
+
 function syncBoneMarkers() {
-  const worldPos = new THREE.Vector3();
+  if (!boneMarkers.visible) return;
   for (const marker of boneMarkers.children) {
-    marker.userData.bone.getWorldPosition(worldPos);
-    marker.position.copy(worldPos);
+    marker.userData.bone.getWorldPosition(_boneWorldPos);
+    marker.position.copy(_boneWorldPos);
   }
 }
 
@@ -345,6 +377,7 @@ function applyMode() {
       transformControls.detach();
     }
   }
+  scheduleRender();
 }
 
 registerCommand('setMode', ({ mode: newMode, gizmo }) => {
@@ -358,6 +391,7 @@ function selectBone(marker) {
   selectedMarker = marker;
   marker.material.color.copy(markerSelectedColor);
   transformControls.attach(marker.userData.bone);
+  scheduleRender();
 }
 
 const raycaster = new THREE.Raycaster();
@@ -415,6 +449,7 @@ function restoreSnapshot(snapshot) {
     ctx.modelRoot.scale.copy(snapshot.rootState.s);
   }
   markDirty();
+  scheduleRender();
 }
 
 function undoPose() {
@@ -433,6 +468,7 @@ registerCommand('resetPose', () => {
     bone.scale.copy(rest.s);
   }
   markDirty();
+  scheduleRender();
 });
 
 window.addEventListener('keydown', (event) => {

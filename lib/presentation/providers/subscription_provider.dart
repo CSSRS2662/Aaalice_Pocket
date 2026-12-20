@@ -48,10 +48,10 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
   SubscriptionRefreshPriority _deferredRefreshPriority =
       SubscriptionRefreshPriority.background;
 
-  /// 自动刷新间隔
-  static const Duration _refreshInterval = Duration(seconds: 30);
+  /// 自动刷新间隔（2 分钟，降低前台静置网络唤醒与基带尾电，同时仍能喂给 OpusRefillTracker 校准回充速度）
+  static const Duration _refreshInterval = Duration(minutes: 2);
   static const Duration _initialFetchTimeout = Duration(seconds: 6);
-  static const Duration _maxBackoffInterval = Duration(minutes: 2);
+  static const Duration _maxBackoffInterval = Duration(minutes: 5);
   static const Duration postBillingRefreshDelay = Duration(milliseconds: 500);
 
   @override

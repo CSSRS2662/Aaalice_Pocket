@@ -28,6 +28,7 @@ class CoordinatedGalleryImage extends StatefulWidget {
     this.errorBuilder,
     this.enabled = true,
     this.fadeIn = true,
+    this.opacity,
   });
 
   final GalleryImageRequest request;
@@ -40,13 +41,15 @@ class CoordinatedGalleryImage extends StatefulWidget {
   final GalleryImageErrorBuilder? errorBuilder;
   final bool enabled;
   final bool fadeIn;
+  final Animation<double>? opacity;
 
   @override
   State<CoordinatedGalleryImage> createState() =>
       _CoordinatedGalleryImageState();
 }
 
-class _CoordinatedGalleryImageState extends State<CoordinatedGalleryImage> {
+class _CoordinatedGalleryImageState extends State<CoordinatedGalleryImage>
+    with SingleTickerProviderStateMixin {
   bool _ready = false;
   bool _failed = false;
   bool _requesting = false;
@@ -55,14 +58,34 @@ class _CoordinatedGalleryImageState extends State<CoordinatedGalleryImage> {
   Future<void> _failedImageEviction = Future<void>.value();
   int _revision = 0;
 
+  late final AnimationController _fadeController;
+  late final Animation<double> _fadeAnimation;
+  bool _fadeStarted = false;
+  bool _fadeCompleted = false;
+
   @override
   void initState() {
     super.initState();
+    _fadeController = AnimationController(
+      vsync: this,
+      value: 1.0,
+      duration: const Duration(milliseconds: 120),
+    )..addStatusListener(_handleFadeStatusChanged);
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOutCubic,
+    );
     final available = widget.coordinator.isReady(widget.request);
     _completionPending = available && widget.coordinator.isPaused;
     _ready = available && !_completionPending;
     _showImmediately = available;
     widget.coordinator.addListener(_handleCoordinatorChanged);
+  }
+
+  void _handleFadeStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed && !_fadeCompleted && mounted) {
+      setState(() => _fadeCompleted = true);
+    }
   }
 
   @override
@@ -99,6 +122,9 @@ class _CoordinatedGalleryImageState extends State<CoordinatedGalleryImage> {
         _showImmediately = available;
         _failed = false;
         _failedImageEviction = Future<void>.value();
+        _fadeStarted = false;
+        _fadeCompleted = false;
+        _fadeController.value = 1.0;
       } else if (!_ready && widget.enabled) {
         _failed = false;
       }
@@ -109,6 +135,8 @@ class _CoordinatedGalleryImageState extends State<CoordinatedGalleryImage> {
   @override
   void dispose() {
     _revision += 1;
+    _fadeController.removeStatusListener(_handleFadeStatusChanged);
+    _fadeController.dispose();
     widget.coordinator.removeListener(_handleCoordinatorChanged);
     if (widget.enabled) {
       widget.coordinator.releasePending(widget.request, this);
@@ -235,6 +263,7 @@ class _CoordinatedGalleryImageState extends State<CoordinatedGalleryImage> {
     final imageProvider = request.createImageProvider(cacheManager);
     return Image(
       image: imageProvider,
+      opacity: widget.opacity ?? _fadeAnimation,
       fit: widget.fit,
       alignment: widget.alignment,
       gaplessPlayback: true,
@@ -243,23 +272,18 @@ class _CoordinatedGalleryImageState extends State<CoordinatedGalleryImage> {
         if (!widget.fadeIn ||
             wasSynchronouslyLoaded ||
             disableAnimations ||
-            _showImmediately) {
+            _showImmediately ||
+            _fadeCompleted) {
           return child;
         }
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            placeholder,
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: 1),
-              duration: fadeDuration,
-              curve: Curves.easeOutCubic,
-              builder: (_, opacity, image) =>
-                  Opacity(opacity: opacity, child: image),
-              child: child,
-            ),
-          ],
-        );
+        if (!_fadeStarted) {
+          _fadeStarted = true;
+          _fadeController.duration = fadeDuration;
+          _fadeController.forward(from: 0.0);
+        }
+        // 淡入期间在底层保留占位避免透黑；完成后移除占位消除持续过绘，且经由
+        // Image.opacity 调制 alpha 避免每图分配 Opacity saveLayer。
+        return Stack(fit: StackFit.expand, children: [placeholder, child]);
       },
       errorBuilder: (_, error, __) {
         if (request.stableRequestKey != widget.request.stableRequestKey ||

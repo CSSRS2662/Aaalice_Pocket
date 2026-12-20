@@ -18,10 +18,9 @@ import 'prompt_group_summary.dart';
 class PromptGroupTileMetrics {
   const PromptGroupTileMetrics._(this.textStyle, this.height);
 
-  /// Width of the dot and the cross at the two ends of a tile, and the least
-  /// height of their touch targets.
-  static const double controlExtent = 44;
-  static const double verticalPadding = 9;
+  static const double minTouchHeight = 44;
+  static const double controlWidth = 48;
+  static const double verticalPadding = 4;
 
   /// A tile is as tall as its two summary lines.
   factory PromptGroupTileMetrics.of(BuildContext context) {
@@ -34,7 +33,7 @@ class PromptGroupTileMetrics {
         PromptGroupSummary.maxLines * lineHeight + 2 * verticalPadding;
     return PromptGroupTileMetrics._(
       style,
-      math.max(controlExtent, textHeight).ceilToDouble(),
+      math.max(minTouchHeight, textHeight).ceilToDouble(),
     );
   }
 
@@ -42,8 +41,8 @@ class PromptGroupTileMetrics {
   final double height;
 }
 
-/// One prompt section in the grid, two summary lines tall: the enable dot at
-/// the start, the summary, and a two-tap delete cross at the end. Gestures
+/// One prompt section in the grid: the delete cross, two summary lines, and
+/// the enable dot at the end. Gestures
 /// for opening, menus and dragging belong to the grid.
 class PromptGroupTile extends StatelessWidget {
   const PromptGroupTile({
@@ -121,13 +120,15 @@ class PromptGroupTile extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _EnableDot(
-                key: ValueKey('prompt_group_enabled_${section.id}'),
-                enabled: enabled,
-                tooltip: enabled
-                    ? l10n.prompt_groupDisable
-                    : l10n.prompt_groupEnable,
-                onTap: onToggleEnabled,
+              ReorderableTileDeleteButton(
+                key: ValueKey('prompt_group_delete_${section.id}'),
+                width: PromptGroupTileMetrics.controlWidth,
+                armed: deleteArmed,
+                tooltip: deleteArmed
+                    ? l10n.prompt_groupDeleteAgain
+                    : l10n.prompt_deleteGroup,
+                onTap: onDeleteTap,
+                onTapOutside: onDisarmDelete,
               ),
               Expanded(
                 child: Align(
@@ -177,14 +178,13 @@ class PromptGroupTile extends StatelessWidget {
                   ),
                 ),
               ),
-              ReorderableTileDeleteButton(
-                key: ValueKey('prompt_group_delete_${section.id}'),
-                armed: deleteArmed,
-                tooltip: deleteArmed
-                    ? l10n.prompt_groupDeleteAgain
-                    : l10n.prompt_deleteGroup,
-                onTap: onDeleteTap,
-                onTapOutside: onDisarmDelete,
+              _EnableDot(
+                key: ValueKey('prompt_group_enabled_${section.id}'),
+                enabled: enabled,
+                tooltip: enabled
+                    ? l10n.prompt_groupDisable
+                    : l10n.prompt_groupEnable,
+                onTap: onToggleEnabled,
               ),
             ],
           ),
@@ -236,7 +236,7 @@ class _EnableDot extends StatelessWidget {
           onTap: onTap,
           radius: 22,
           child: SizedBox(
-            width: PromptGroupTileMetrics.controlExtent,
+            width: PromptGroupTileMetrics.controlWidth,
             child: Center(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),

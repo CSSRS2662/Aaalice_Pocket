@@ -153,17 +153,7 @@ enum LibraryGroupPreset {
     'weather',
     '天気',
   ]),
-  style(Icons.palette_outlined, LibraryGroupTone.lilac, [
-    '风格',
-    '風格',
-    '画风',
-    '畫風',
-    'style',
-    'styles',
-    'art style',
-    'スタイル',
-    '画風',
-  ]),
+  style(Icons.palette_outlined, LibraryGroupTone.lilac, styleCategoryNames),
   artist(Icons.brush_outlined, LibraryGroupTone.rose, [
     '画师',
     '畫師',
@@ -280,7 +270,7 @@ enum LibraryGroupPreset {
       _byAlias[normalizeName(name)];
 
   static String normalizeName(String name) =>
-      name.trim().toLowerCase().replaceAll(RegExp(r'[\s_\-·・]+'), ' ');
+      normalizeLibraryCategoryName(name);
 }
 
 /// How a group is drawn: its icon and the tone behind it.

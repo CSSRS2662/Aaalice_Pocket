@@ -82,7 +82,9 @@ class _EditorCanvasState extends State<EditorCanvas>
   void _syncSelectionAnimation() {
     final hasSelection =
         widget.state.previewPath != null || widget.state.selectionPath != null;
-    if (hasSelection && !_disableSelectionAnimations) {
+    if (hasSelection &&
+        !_disableSelectionAnimations &&
+        !widget.suppressSelectionOverlay) {
       if (!_selectionAnimationController.isAnimating) {
         _selectionAnimationController.repeat();
       }
@@ -97,6 +99,9 @@ class _EditorCanvasState extends State<EditorCanvas>
     if (oldWidget.state != widget.state) {
       oldWidget.state.renderNotifier.removeListener(_syncSelectionAnimation);
       widget.state.renderNotifier.addListener(_syncSelectionAnimation);
+      _syncSelectionAnimation();
+    } else if (oldWidget.suppressSelectionOverlay !=
+        widget.suppressSelectionOverlay) {
       _syncSelectionAnimation();
     }
   }
@@ -160,16 +165,17 @@ class _EditorCanvasState extends State<EditorCanvas>
                             ),
                           ),
 
-                          // 图层绘制 - 不使用 RepaintBoundary 以避免缓存问题
+                          // 图层绘制 - 独立重绘边界，隔离实时笔画预览、光标与选区动画
                           Positioned.fill(
-                            child: CustomPaint(
-                              painter: LayerPainter(
-                                state: widget.state,
-                                showTransparentCanvasBackground:
-                                    widget.showTransparentCanvasBackground,
-                                revealOutsideFrame: widget.revealOutsideFrame,
-                                devicePixelRatio: MediaQuery.devicePixelRatioOf(
-                                  context,
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                painter: LayerPainter(
+                                  state: widget.state,
+                                  showTransparentCanvasBackground:
+                                      widget.showTransparentCanvasBackground,
+                                  revealOutsideFrame: widget.revealOutsideFrame,
+                                  devicePixelRatio:
+                                      MediaQuery.devicePixelRatioOf(context),
                                 ),
                               ),
                             ),

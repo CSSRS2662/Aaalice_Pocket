@@ -977,8 +977,8 @@ class _AgentChatReasoningTileState extends State<AgentChatReasoningTile> {
 
 List<Uint8List> _extractInlineImages(ToolResultMessage result) => [
   for (final content in result.content)
-    if (content is ToolResultImageContent && content.image.source.bytes != null)
-      content.image.source.bytes!,
+    if (content is ToolResultImageContent)
+      if (content.image.source.bytes case final bytes?) bytes,
 ];
 
 List<String> _extractRemoteImages(ToolResultMessage result) => [

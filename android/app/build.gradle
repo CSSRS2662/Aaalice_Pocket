@@ -43,6 +43,38 @@ android {
         manifestPlaceholders += [
             appAuthRedirectScheme: "com.aaalice.nailauncher.oauth"
         ]
+
+        // Flutter's Gradle plugin resets ndk.abiFilters to all supported ABIs even
+        // when --target-platform is passed, pulling unused x86_64/armeabi-v7a
+        // third-party AAR .so libraries into single-ABI APKs. Align abiFilters with
+        // the requested target-platform when split-per-abi is not enabled.
+        def targetPlatformsProp = project.findProperty("target-platform")?.toString()
+        def splitPerAbiProp = project.findProperty("split-per-abi")?.toString()?.toBoolean() ?: false
+        if (targetPlatformsProp && !splitPerAbiProp) {
+            def platformToAbi = [
+                "android-arm"   : "armeabi-v7a",
+                "android-arm64" : "arm64-v8a",
+                "android-x64"   : "x86_64",
+            ]
+            def requestedAbis = targetPlatformsProp
+                .split(",")
+                .collect { platformToAbi[it.trim()] }
+                .findAll { it != null }
+            if (!requestedAbis.isEmpty()) {
+                ndk {
+                    abiFilters.clear()
+                    abiFilters.addAll(requestedAbis)
+                }
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Store native .so libraries compressed in the APK (extractNativeLibs=true)
+            // to reduce arm64 APK size by ~45 MB without runtime performance loss.
+            useLegacyPackaging = true
+        }
     }
 
     signingConfigs {

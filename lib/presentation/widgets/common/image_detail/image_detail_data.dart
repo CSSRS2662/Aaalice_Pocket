@@ -9,6 +9,7 @@ import '../../../../data/models/gallery/nai_image_metadata.dart';
 import '../../../../data/models/fixed_tag/fixed_tag_usage_snapshot.dart';
 import '../../../../data/services/image_metadata_service.dart';
 import '../../../../data/services/metadata/isolate_metadata_service.dart';
+import '../../../utils/local_gallery_metadata_resolver.dart';
 
 /// 图像详情数据抽象接口
 ///
@@ -70,11 +71,16 @@ class FileInfo {
 class LocalImageDetailData implements ImageDetailData {
   final LocalImageRecord record;
   final bool Function(String path)? getFavoriteStatus;
+  final NaiImageMetadata? fallbackMetadata;
 
   /// 图像最大维度阈值（超过此值会进行缩放优化）
   static const int _maxImageDimension = 4096;
 
-  LocalImageDetailData(this.record, {this.getFavoriteStatus});
+  LocalImageDetailData(
+    this.record, {
+    this.getFavoriteStatus,
+    this.fallbackMetadata,
+  });
 
   @override
   ImageProvider getImageProvider() {
@@ -120,8 +126,10 @@ class LocalImageDetailData implements ImageDetailData {
   }
 
   @override
-  NaiImageMetadata? get metadata =>
-      record.metadata?.upgradeFromRawJsonIfNeeded();
+  NaiImageMetadata? get metadata => mergeLocalGalleryMetadataWithFallback(
+    record.metadata?.upgradeFromRawJsonIfNeeded(),
+    fallback: fallbackMetadata?.upgradeFromRawJsonIfNeeded(),
+  );
 
   /// 异步获取元数据（从文件解析）
   ///
@@ -129,12 +137,20 @@ class LocalImageDetailData implements ImageDetailData {
   ///
   /// 【优化】使用 Isolate 在后台线程解析，避免阻塞 UI
   Future<NaiImageMetadata?> getMetadataAsync() async {
-    // 1. 先检查已缓存的元数据
-    final cachedRecordMetadata = metadata;
-    if (cachedRecordMetadata != null) {
-      return ImageMetadataService().withRecordedSnapshots(
+    // 1. 先检查已缓存的元数据；若提示词全为空则继续从原图重解析一次以恢复旧索引缺失的字段。
+    final cachedRecordMetadata = record.metadata?.upgradeFromRawJsonIfNeeded();
+    final hasPromptInRecord =
+        cachedRecordMetadata != null &&
+        (cachedRecordMetadata.prompt.trim().isNotEmpty ||
+            cachedRecordMetadata.negativePrompt.trim().isNotEmpty);
+    if (hasPromptInRecord) {
+      final withSnapshots = await ImageMetadataService().withRecordedSnapshots(
         record.path,
         cachedRecordMetadata,
+      );
+      return mergeLocalGalleryMetadataWithFallback(
+        withSnapshots,
+        fallback: fallbackMetadata?.upgradeFromRawJsonIfNeeded(),
       );
     }
 
@@ -143,13 +159,22 @@ class LocalImageDetailData implements ImageDetailData {
     final cached = await ImageMetadataService().getMetadataImmediate(
       record.path,
     );
-    if (cached != null) return cached;
+    if (cached != null) {
+      return mergeLocalGalleryMetadataWithFallback(
+        cached.upgradeFromRawJsonIfNeeded(),
+        fallback: fallbackMetadata?.upgradeFromRawJsonIfNeeded(),
+      );
+    }
 
     // 3. 使用 Isolate 深度解析（针对大文件或复杂格式）
     final isolateService = IsolateMetadataService.instance;
-    return ImageMetadataService().withRecordedSnapshots(
+    final deepParsed = await ImageMetadataService().withRecordedSnapshots(
       record.path,
       await isolateService.parseForDetailView(record.path),
+    );
+    return mergeLocalGalleryMetadataWithFallback(
+      deepParsed ?? cachedRecordMetadata,
+      fallback: fallbackMetadata?.upgradeFromRawJsonIfNeeded(),
     );
   }
 

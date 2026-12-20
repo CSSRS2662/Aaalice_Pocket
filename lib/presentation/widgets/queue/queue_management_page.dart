@@ -50,8 +50,10 @@ class _QueueManagementPageState extends ConsumerState<QueueManagementPage>
     final theme = Theme.of(context);
     final queueState = ref.watch(replicationQueueNotifierProvider);
     final executionState = ref.watch(queueExecutionNotifierProvider);
-    final currentPrompt = ref.watch(
-      generationParamsNotifierProvider.select((params) => params.prompt),
+    final hasCurrentPrompt = ref.watch(
+      generationParamsNotifierProvider.select(
+        (params) => params.prompt.trim().isNotEmpty,
+      ),
     );
 
     return Scaffold(
@@ -116,8 +118,7 @@ class _QueueManagementPageState extends ConsumerState<QueueManagementPage>
                 child: SingleChildScrollView(
                   child: ExecutionStatsPanel(
                     onQueueStarted: widget.onQueueStarted,
-                    onAddCurrentTask:
-                        currentPrompt.trim().isEmpty || queueState.isFull
+                    onAddCurrentTask: !hasCurrentPrompt || queueState.isFull
                         ? null
                         : _addCurrentTask,
                   ),

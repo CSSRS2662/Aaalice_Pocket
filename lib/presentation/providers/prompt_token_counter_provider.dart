@@ -60,7 +60,10 @@ final promptTokenUsageProvider =
         generationParamsNotifierProvider.select(
           (params) => (
             prompt: params.prompt,
-            negativePrompt: params.negativePrompt,
+            // 正面计数不依赖负面提示词，避免编辑负面时触发正面重复分词。
+            negativePrompt: target == PromptTokenCountTarget.negative
+                ? params.negativePrompt
+                : '',
             model: params.model,
             isEnhanceRequest:
                 target == PromptTokenCountTarget.positive &&
@@ -102,6 +105,9 @@ final promptTokenUsageProvider =
         return null;
       }
       final service = await serviceFuture;
+      if (restarted) {
+        return null;
+      }
       final qualityContent = switch (qualityPresetState.mode) {
         PromptPresetMode.naiDefault => QualityTags.getQualityTagsForTier(
           promptState.model,
@@ -139,34 +145,19 @@ final promptTokenUsageProvider =
         resolveAliases: aliasResolver.resolveAliases,
       );
 
-      final breakdown = <PromptTokenBreakdownEntry>[];
-      for (final group in payload.breakdown) {
-        final tokens = await service.countTokensForTexts(
-          group.texts,
-          model: promptState.model,
-        );
-        if (tokens <= 0) {
-          continue;
-        }
-        breakdown.add(
-          PromptTokenBreakdownEntry(label: group.label, tokens: tokens),
-        );
-      }
-      final webAdjustment = PromptTokenCounterService.webAdjustmentForModel(
-        promptState.model,
-      );
-      if (breakdown.isNotEmpty && webAdjustment > 0) {
-        breakdown.add(
-          PromptTokenBreakdownEntry(label: '网页端校准', tokens: webAdjustment),
-        );
-      }
-
-      return service.countUsageFromTexts(
+      final result = await service.countUsageWithBreakdown(
         model: promptState.model,
         mainText: payload.mainText,
         extraTexts: payload.extraTexts,
-        breakdown: breakdown,
+        breakdownGroups: [
+          for (final group in payload.breakdown)
+            (label: group.label, texts: group.texts),
+        ],
       );
+      if (restarted) {
+        return null;
+      }
+      return result;
     });
 
 @visibleForTesting

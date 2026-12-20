@@ -5,6 +5,7 @@ import 'generation_active_label.dart';
 
 import 'package:nai_launcher/core/utils/localization_extension.dart';
 import 'package:nai_launcher/presentation/providers/generation/image_generation_selectors.dart';
+import 'package:nai_launcher/presentation/providers/third_party_wallet_balance_provider.dart';
 import 'package:nai_launcher/presentation/widgets/common/themed_button.dart';
 import 'package:nai_launcher/presentation/widgets/common/anlas_cost_badge.dart';
 
@@ -71,7 +72,11 @@ class GenerateButtonWithCost extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final primaryButton = _buildPrimaryButton(context);
+    final usesThirdParty = ref.watch(thirdPartyWalletEndpointProvider) != null;
+    final primaryButton = _buildPrimaryButton(
+      context,
+      showCost: showCost && !usesThirdParty,
+    );
 
     final skipButton = ThemedButton(
       onPressed: onSkipCurrent,
@@ -110,7 +115,7 @@ class GenerateButtonWithCost extends ConsumerWidget {
     );
   }
 
-  Widget _buildPrimaryButton(BuildContext context) {
+  Widget _buildPrimaryButton(BuildContext context, {required bool showCost}) {
     final theme = Theme.of(context);
     final cancelTheme = theme.copyWith(
       colorScheme: theme.colorScheme.copyWith(

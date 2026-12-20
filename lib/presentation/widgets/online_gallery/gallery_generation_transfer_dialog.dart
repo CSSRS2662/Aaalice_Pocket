@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import '../common/model_family_icon.dart';
 
 import '../../../core/constants/api_constants.dart';
 import '../../../core/utils/localization_extension.dart';
 import '../../adaptive/adaptive_presenter.dart';
 import '../../services/generation_prompt_transfer_service.dart';
+import '../../services/image_generation_reuse_preferences.dart';
 import '../common/adaptive_dialog_frame.dart';
+import '../common/model_family_icon.dart';
 
 /// Lets users choose which recognized NovelAI settings accompany a prompt
 /// sent from AI TAG to the native text-to-image form.
@@ -13,39 +14,57 @@ class GalleryGenerationTransferDialog extends StatefulWidget {
   const GalleryGenerationTransferDialog._({
     required this.configuration,
     required this.scrollController,
+    required this.initialSelection,
   });
 
   final GenerationTransferConfiguration? configuration;
   final ScrollController scrollController;
+  final Set<GenerationTransferSetting> initialSelection;
 
   static Future<Set<GenerationTransferSetting>?> show(
     BuildContext context, {
     required GenerationTransferConfiguration? configuration,
-  }) => AdaptivePresenter.showForm<Set<GenerationTransferSetting>>(
-    context: context,
-    dialogWidth: 520,
-    maxCenteredHeight: 720,
-    titleBuilder: (panelContext) => Row(
-      children: [
-        Icon(
-          Icons.send_outlined,
-          size: 22,
-          color: Theme.of(panelContext).colorScheme.primary,
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            panelContext.l10n.onlineGallery_sendToTextToImage,
-            style: Theme.of(panelContext).textTheme.titleLarge,
+    ImageGenerationReusePreferences? preferences,
+  }) async {
+    final available = configuration?.availableSettings ?? const {};
+    final remembered = preferences?.read() ?? const {};
+    final result =
+        await AdaptivePresenter.showForm<Set<GenerationTransferSetting>>(
+          context: context,
+          dialogWidth: 520,
+          maxCenteredHeight: 720,
+          titleBuilder: (panelContext) => Row(
+            children: [
+              Icon(
+                Icons.send_outlined,
+                size: 22,
+                color: Theme.of(panelContext).colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  panelContext.l10n.onlineGallery_sendToTextToImage,
+                  style: Theme.of(panelContext).textTheme.titleLarge,
+                ),
+              ),
+            ],
           ),
-        ),
-      ],
-    ),
-    builder: (_, scrollController) => GalleryGenerationTransferDialog._(
-      configuration: configuration,
-      scrollController: scrollController,
-    ),
-  );
+          builder: (_, scrollController) => GalleryGenerationTransferDialog._(
+            configuration: configuration,
+            scrollController: scrollController,
+            initialSelection: {
+              for (final setting in available)
+                if (remembered[setting.name] == true) setting,
+            },
+          ),
+        );
+    if (result != null && preferences != null) {
+      await preferences.remember({
+        for (final setting in available) setting.name: result.contains(setting),
+      });
+    }
+    return result;
+  }
 
   @override
   State<GalleryGenerationTransferDialog> createState() =>
@@ -54,7 +73,9 @@ class GalleryGenerationTransferDialog extends StatefulWidget {
 
 class _GalleryGenerationTransferDialogState
     extends State<GalleryGenerationTransferDialog> {
-  final Set<GenerationTransferSetting> _selected = {};
+  late final Set<GenerationTransferSetting> _selected = {
+    ...widget.initialSelection,
+  };
 
   Set<GenerationTransferSetting> get _available =>
       widget.configuration?.availableSettings ?? const {};

@@ -5,6 +5,7 @@ import 'package:nai_launcher/core/storage/local_storage_service.dart';
 import 'package:nai_launcher/data/models/fixed_tag/fixed_tag_entry.dart';
 import 'package:nai_launcher/data/models/fixed_tag/fixed_tag_link.dart';
 import 'package:nai_launcher/data/models/fixed_tag/fixed_tag_prompt_type.dart';
+import 'package:nai_launcher/data/models/fixed_tag/fixed_tag_usage_snapshot.dart';
 import 'package:nai_launcher/data/models/tag_library/tag_library_category.dart';
 import 'package:nai_launcher/data/models/tag_library/tag_library_entry.dart';
 import 'package:nai_launcher/presentation/providers/fixed_tags_provider.dart';
@@ -13,6 +14,96 @@ import 'package:nai_launcher/presentation/providers/tag_library_page_provider.da
 import '../../helpers/memory_local_storage.dart';
 
 void main() {
+  test(
+    'style rank follows activation and survives reopen and image reuse',
+    () async {
+      final storage = MemoryLocalStorage();
+      ProviderContainer createContainer() => ProviderContainer(
+        overrides: [localStorageServiceProvider.overrideWithValue(storage)],
+      );
+      final container = createContainer();
+      addTearDown(container.dispose);
+      final library = container.read(tagLibraryPageNotifierProvider.notifier);
+      final style = (await library.addCategory(name: '風格'))!;
+      final nested = (await library.addCategory(
+        name: '水彩',
+        parentId: style.id,
+      ))!;
+      final notifier = container.read(fixedTagsNotifierProvider.notifier);
+      final normal = await notifier.addEntry(
+        name: '普通',
+        content: 'masterpiece',
+      );
+      final a = await notifier.addEntry(
+        name: 'A',
+        content: 'watercolor',
+        categoryId: nested.id,
+        enabled: false,
+        position: FixedTagPosition.suffix,
+      );
+      final b = await notifier.addEntry(
+        name: 'B',
+        content: 'ink painting',
+        categoryId: style.id,
+        enabled: false,
+      );
+      final negative = await notifier.addEntry(
+        name: '负向',
+        content: 'sketch',
+        categoryId: style.id,
+        promptType: FixedTagPromptType.negative,
+      );
+      await notifier.toggleEnabled(b.id);
+      await notifier.toggleEnabled(a.id);
+      FixedTagsState current() => container.read(fixedTagsNotifierProvider);
+      expect(current().styleRanks, {b.id: 1, a.id: 2});
+      expect(
+        current().applyToPrompt('subject'),
+        'ink painting, watercolor, masterpiece, subject',
+      );
+      expect(current().applyToNegativePrompt(''), 'sketch');
+      expect(current().characterOnlyFixedTags({b.id, normal.id, negative.id}), {
+        normal.id,
+        negative.id,
+      });
+      expect(
+        current().stripFromPrompt(current().applyToPrompt('subject')),
+        'subject',
+      );
+
+      final snapshot = current().captureUsage();
+      expect(snapshot.entries.take(2).map((entry) => entry.fixedTagId), [
+        b.id,
+        a.id,
+      ]);
+      expect(snapshot.entries[1].position, FixedTagPosition.prefix);
+      await notifier.toggleEnabled(b.id);
+      expect(current().styleRanks, {a.id: 1});
+      await notifier.toggleEnabled(b.id);
+      expect(current().styleRanks, {a.id: 1, b.id: 2});
+      final reopened = createContainer();
+      addTearDown(reopened.dispose);
+      expect(reopened.read(fixedTagsNotifierProvider).styleRanks, {
+        a.id: 1,
+        b.id: 2,
+      });
+
+      await notifier.restoreUsageSnapshot(
+        snapshot: snapshot,
+        scopes: {
+          const FixedTagScope(
+            FixedTagPromptType.positive,
+            FixedTagPosition.prefix,
+          ),
+        },
+        buildImageVersionName: (name) => name,
+      );
+      expect(current().styleRanks, {b.id: 1, a.id: 2});
+      expect(current().entries.length, 4);
+      expect(notifier.getEntry(a.id)!.position, FixedTagPosition.suffix);
+    },
+  );
+
   test(
     'recently disabled tags expire after three consecutive unused requests',
     () async {

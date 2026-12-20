@@ -14,6 +14,7 @@ import '../../../../data/services/precise_ref_library_storage_service.dart';
 import '../../../adaptive/interaction_policy.dart';
 import '../../../widgets/app_branch_visibility.dart';
 import '../../../widgets/common/card_action_buttons.dart';
+import '../../../widgets/common/decoded_memory_image.dart';
 import '../../../widgets/common/image_card_actions.dart';
 import '../../../widgets/common/image_card_action_region.dart';
 import '../../../widgets/common/image_hover_preview_controller.dart';
@@ -262,8 +263,8 @@ class _PreciseRefCardState extends ConsumerState<PreciseRefCard> {
 
   Widget _buildThumbnail(ThemeData theme) {
     if (_thumbnail != null) {
-      return Image.memory(
-        _thumbnail!,
+      return DecodedMemoryImage(
+        bytes: _thumbnail!,
         fit: BoxFit.cover,
         gaplessPlayback: true,
       );

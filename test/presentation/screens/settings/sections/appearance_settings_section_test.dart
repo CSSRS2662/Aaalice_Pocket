@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:hive/hive.dart';
 import 'package:nai_launcher/core/platform/platform_capabilities.dart';
 import 'package:nai_launcher/core/constants/storage_keys.dart';
@@ -332,7 +333,7 @@ void main() {
     });
     const selectedFont = FontConfig(
       displayName: '最坏组合下仍可选择的超长测试字体名称',
-      fontFamily: 'Worst Case Test Font',
+      fontFamily: '最坏组合下仍可选择的超长测试字体名称',
       source: FontSource.system,
     );
     final storage = _FakeStorage();
@@ -389,20 +390,89 @@ void main() {
       of: panel,
       matching: find.byType(Scrollable),
     );
+    final selectedTile = find.byKey(ValueKey(selectedFont.key));
+    final fontRadio = find.descendant(
+      of: selectedTile,
+      matching: find.byType(Radio<FontConfig>),
+    );
     await tester.scrollUntilVisible(
-      find.text(selectedFont.displayName),
+      fontRadio,
       120,
       scrollable: panelScrollable,
     );
-    await tester.drag(panelScrollable, const Offset(0, -50));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(selectedFont.displayName));
+    final systemSample = find.descendant(
+      of: selectedTile,
+      matching: find.text('Aa Bb 0123 · 山水'),
+    );
+    expect(
+      tester.widget<Text>(systemSample).style!.fontFamily,
+      selectedFont.fontFamily,
+    );
+    expect(fontRadio.hitTestable(), findsOneWidget);
+    await tester.tap(fontRadio);
     await tester.pumpAndSettle();
 
     expect(container.read(fontNotifierProvider), selectedFont);
     expect(storage.fontFamily, selectedFont.key);
     expect(find.byKey(const ValueKey('adaptive-bottom-sheet')), findsNothing);
   });
+
+  testWidgets(
+    'Google font previews request their font and keep the family name readable',
+    (tester) async {
+      tester.view.physicalSize = const Size(1180, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final allowFetching = GoogleFonts.config.allowRuntimeFetching;
+      GoogleFonts.config.allowRuntimeFetching = false;
+      addTearDown(
+        () => GoogleFonts.config.allowRuntimeFetching = allowFetching,
+      );
+
+      final font = FontConfig.fromKey('google:Ma Shan Zheng');
+      final storage = _FakeStorage();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localStorageServiceProvider.overrideWith((ref) => storage),
+            allFontsProvider.overrideWith(
+              (ref) async => {
+                '应用默认': [FontConfig.defaultFont],
+                'Google Fonts': [font],
+              },
+            ),
+          ],
+          child: const MaterialApp(
+            locale: Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(child: AppearanceSettingsSection()),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('字体').first);
+      await tester.pumpAndSettle();
+      final tile = find.byKey(ValueKey(font.key));
+      expect(
+        find.descendant(of: tile, matching: find.text('Ma Shan Zheng')),
+        findsOneWidget,
+      );
+      final sample = find.descendant(
+        of: tile,
+        matching: find.text('Aa Bb 0123 · 山水'),
+      );
+      expect(
+        tester.widget<Text>(sample).style!.fontFamily,
+        startsWith('MaShanZheng_'),
+      );
+      expect(find.text('马善政楷书'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('字体缩放自适应编辑器在窄屏、3x 字号和 IME 下实时保存', (tester) async {
     tester.view.physicalSize = const Size(320, 480);

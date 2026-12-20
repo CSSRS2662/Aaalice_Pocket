@@ -20,8 +20,9 @@ class NetworkClientFactory {
   final String? Function()? _desktopProxyAddress;
 
   HttpClient createHttpClient() {
-    // Preserve Dio's default idle lifetime used by the generation transport.
-    final client = HttpClient()..idleTimeout = const Duration(seconds: 3);
+    // Keep idle connections warm for 30s so burst API/gallery requests reuse
+    // TLS sessions instead of repeating TCP+TLS handshakes every few seconds.
+    final client = HttpClient()..idleTimeout = const Duration(seconds: 30);
     if (!_capabilities.supportsAppProxy) {
       // DIRECT means no application-level HTTP proxy, NOT bypassing a VPN.
       // DNS, sockets and VPN routing remain under Android/iOS control. Ignore

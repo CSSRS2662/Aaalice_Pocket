@@ -22,6 +22,7 @@ class FixedTagRecentSliver extends ConsumerWidget {
     final state = ref.watch(fixedTagsNotifierProvider);
     final entries = state.recentlyEnabledEntries(promptType).toList();
     if (entries.isEmpty) return const SliverToBoxAdapter();
+    final styleRanks = state.styleRanks;
 
     final counts = <String, int>{};
     for (final link in state.links) {
@@ -67,6 +68,7 @@ class FixedTagRecentSliver extends ConsumerWidget {
                   key: ValueKey(entry.id),
                   entry: entry,
                   recent: true,
+                  styleRank: styleRanks[entry.id],
                   linkCount: counts[entry.id] ?? 0,
                   onToggle: () => ref
                       .read(fixedTagsNotifierProvider.notifier)

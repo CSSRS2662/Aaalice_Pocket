@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/utils/localization_extension.dart';
 import '../../../../providers/image_generation_provider.dart';
+import 'generation_loading_indicator.dart';
 
 class GenerationActiveLabel extends ConsumerWidget {
-  const GenerationActiveLabel({super.key});
+  const GenerationActiveLabel({super.key, this.showLoadingIndicator = false});
+
+  final bool showLoadingIndicator;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -14,8 +17,14 @@ class GenerationActiveLabel extends ConsumerWidget {
         (state) => (
           current: state.currentImage,
           total: state.totalImages,
-          progress: state.progress,
+          percent: state.progress >= 1
+              ? null
+              : (state.progress * 100).clamp(0, 99).round(),
           completed: state.currentImages.length,
+          loadingStyle:
+              showLoadingIndicator && state.isBusy && state.progress < 1
+              ? state.loadingStyle
+              : null,
         ),
       ),
     );
@@ -24,11 +33,13 @@ class GenerationActiveLabel extends ConsumerWidget {
         : data.completed > 0
         ? data.completed
         : 1;
-    final current = data.current == 0 && data.progress >= 1
+    final percent = data.percent;
+    final current = data.current == 0 && percent == null
         ? total
         : data.current.clamp(1, total);
-    final percent = (data.progress * 100).clamp(0, 100).round();
-    final label = '$current/$total $percent%';
+    final label = percent == null
+        ? '$current/$total'
+        : '$current/$total $percent%';
     return Semantics(
       label: '${context.l10n.common_cancel} · $label',
       excludeSemantics: true,
@@ -44,6 +55,10 @@ class GenerationActiveLabel extends ConsumerWidget {
               key: const ValueKey('generation-active-progress'),
               softWrap: false,
             ),
+            if (data.loadingStyle case final style?) ...[
+              const SizedBox(width: 6),
+              GenerationLoadingIndicator(style: style),
+            ],
           ],
         ),
       ),

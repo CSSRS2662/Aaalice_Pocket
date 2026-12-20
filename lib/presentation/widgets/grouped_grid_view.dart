@@ -4,6 +4,7 @@ import 'package:nai_launcher/l10n/app_localizations.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 import '../../data/models/gallery/local_image_record.dart';
+import 'common/scroll_to_top_button.dart';
 
 enum ImageDateGroup { today, yesterday, thisWeek, earlier }
 
@@ -128,38 +129,42 @@ class GroupedGridViewState extends ConsumerState<GroupedGridView> {
 
     // 分组必须是同一 viewport 下的 sliver：shrinkWrap 网格拿到无界主轴约束，
     // 会为了算高度把整组图片一次性布局出来。
-    return CustomScrollView(
+    return ScrollToTopOverlay(
       controller: _scrollController,
-      slivers: [
-        for (final (index, group) in groups.indexed) ...[
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(12, index == 0 ? 12 : 0, 12, 8),
-            sliver: SliverToBoxAdapter(
-              child: _GroupHeader(
-                key: _groupKeys[group.category],
-                title: group.title,
-                count: group.images.length,
+      buttonKey: const ValueKey('grouped-gallery-scroll-to-top'),
+      child: CustomScrollView(
+        controller: _scrollController,
+        slivers: [
+          for (final (index, group) in groups.indexed) ...[
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(12, index == 0 ? 12 : 0, 12, 8),
+              sliver: SliverToBoxAdapter(
+                child: _GroupHeader(
+                  key: _groupKeys[group.category],
+                  title: group.title,
+                  count: group.images.length,
+                ),
               ),
             ),
-          ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              12,
-              0,
-              12,
-              index == lastIndex ? 28 : 16,
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                12,
+                0,
+                12,
+                index == lastIndex ? 28 : 16,
+              ),
+              sliver: SliverMasonryGrid.count(
+                crossAxisCount: widget.columns,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childCount: group.images.length,
+                itemBuilder: (context, itemIndex) =>
+                    widget.buildCard(group.images[itemIndex]),
+              ),
             ),
-            sliver: SliverMasonryGrid.count(
-              crossAxisCount: widget.columns,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childCount: group.images.length,
-              itemBuilder: (context, itemIndex) =>
-                  widget.buildCard(group.images[itemIndex]),
-            ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }

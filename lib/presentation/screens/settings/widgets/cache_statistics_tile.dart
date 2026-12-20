@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/cache/gallery_cache_manager.dart';
 import '../../../../core/utils/localization_extension.dart';
+import '../../../widgets/app_branch_visibility.dart';
 import '../../../widgets/common/app_toast.dart';
 
 /// 缓存统计 Provider
@@ -34,21 +35,60 @@ class CacheStatisticsTile extends ConsumerStatefulWidget {
       _CacheStatisticsTileState();
 }
 
-class _CacheStatisticsTileState extends ConsumerState<CacheStatisticsTile> {
+class _CacheStatisticsTileState extends ConsumerState<CacheStatisticsTile>
+    with WidgetsBindingObserver {
   Timer? _refreshTimer;
   DateTime _lastRefreshTime = DateTime.now();
+  int _refreshTick = 0;
+  bool _isForeground = true;
+  bool _isBranchVisible = true;
+
+  bool get _isActive => _isForeground && _isBranchVisible;
 
   @override
   void initState() {
     super.initState();
-    // 启动定时器，每 3 秒自动刷新一次
-    _startAutoRefresh();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _isForeground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = AppBranchVisibility.of(context);
+    if (_isBranchVisible != visible || _refreshTimer == null) {
+      _isBranchVisible = visible;
+      _syncAutoRefresh();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (_isForeground == foreground) return;
+    _isForeground = foreground;
+    _syncAutoRefresh();
+    if (_isActive && mounted) {
+      _refreshStats();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stopAutoRefresh();
     super.dispose();
+  }
+
+  void _syncAutoRefresh() {
+    if (_isActive) {
+      if (_refreshTimer == null) {
+        _startAutoRefresh();
+      }
+    } else {
+      _stopAutoRefresh();
+    }
   }
 
   void _startAutoRefresh() {
@@ -65,10 +105,11 @@ class _CacheStatisticsTileState extends ConsumerState<CacheStatisticsTile> {
   }
 
   void _refreshStats() {
-    if (mounted) {
+    if (mounted && _isActive) {
       ref.invalidate(cacheStatisticsProvider);
       setState(() {
         _lastRefreshTime = DateTime.now();
+        _refreshTick++;
       });
     }
   }
@@ -129,7 +170,8 @@ class _CacheStatisticsTileState extends ConsumerState<CacheStatisticsTile> {
             children: [
               // 自动刷新指示器
               _AutoRefreshIndicator(
-                key: ValueKey(_lastRefreshTime.millisecondsSinceEpoch),
+                refreshTick: _refreshTick,
+                active: _isActive,
               ),
               const SizedBox(width: 8),
               IconButton(
@@ -187,7 +229,13 @@ class _CacheStatisticsTileState extends ConsumerState<CacheStatisticsTile> {
 
 /// 自动刷新指示器动画
 class _AutoRefreshIndicator extends StatefulWidget {
-  const _AutoRefreshIndicator({super.key});
+  const _AutoRefreshIndicator({
+    required this.refreshTick,
+    required this.active,
+  });
+
+  final int refreshTick;
+  final bool active;
 
   @override
   State<_AutoRefreshIndicator> createState() => _AutoRefreshIndicatorState();
@@ -196,7 +244,7 @@ class _AutoRefreshIndicator extends StatefulWidget {
 class _AutoRefreshIndicatorState extends State<_AutoRefreshIndicator>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
-  bool? _disableAnimations;
+  bool _disableAnimations = false;
 
   @override
   void initState() {
@@ -210,14 +258,27 @@ class _AutoRefreshIndicatorState extends State<_AutoRefreshIndicator>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (_disableAnimations == disableAnimations) return;
-    _disableAnimations = disableAnimations;
-    if (disableAnimations) {
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _syncAnimation(restart: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AutoRefreshIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active ||
+        oldWidget.refreshTick != widget.refreshTick) {
+      _syncAnimation(restart: oldWidget.refreshTick != widget.refreshTick);
+    }
+  }
+
+  void _syncAnimation({required bool restart}) {
+    if (_disableAnimations || !widget.active) {
       _controller
         ..stop()
         ..value = 0.5;
-    } else if (!_controller.isAnimating) {
+      return;
+    }
+    if (restart || !_controller.isAnimating) {
       _controller.repeat();
     }
   }
@@ -230,19 +291,23 @@ class _AutoRefreshIndicatorState extends State<_AutoRefreshIndicator>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(
-            value: _controller.value,
-            strokeWidth: 2,
-            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
-          ),
-        );
-      },
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) {
+          return SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              value: _controller.value,
+              strokeWidth: 2,
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.5),
+            ),
+          );
+        },
+      ),
     );
   }
 }

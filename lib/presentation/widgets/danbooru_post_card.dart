@@ -14,6 +14,7 @@ import '../../core/cache/gallery_image_request.dart';
 import '../../core/cache/online_gallery_image_cache_manager.dart';
 import '../../core/cache/online_gallery_prefetch_coordinator.dart';
 import '../../core/services/file_export_service.dart';
+import '../../core/storage/local_storage_service.dart';
 import '../../core/utils/localization_extension.dart';
 import '../../core/utils/media_mime_type.dart';
 import '../../data/models/character/character_prompt.dart';
@@ -25,6 +26,7 @@ import '../providers/character_prompt_provider.dart';
 import '../providers/replication_queue_provider.dart';
 import '../providers/reverse_prompt_provider.dart';
 import '../services/generation_prompt_transfer_service.dart';
+import '../services/image_generation_reuse_preferences.dart';
 import 'common/card_action_buttons.dart';
 import 'common/image_card_actions.dart';
 import 'common/image_card_action_region.dart';
@@ -230,6 +232,9 @@ class _DanbooruPostCardState extends ConsumerState<DanbooruPostCard> {
       selectedSettings = await GalleryGenerationTransferDialog.show(
         context,
         configuration: transferOptions.configuration,
+        preferences: ImageGenerationReusePreferences(
+          ref.read(localStorageServiceProvider),
+        ),
       );
       if (selectedSettings == null || !mounted) return;
     }

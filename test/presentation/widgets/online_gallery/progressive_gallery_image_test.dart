@@ -35,10 +35,14 @@ void main() {
 
     await tester.pumpWidget(_app(coordinator));
 
-    final transition = tester.widget<TweenAnimationBuilder<double>>(
-      find.byType(TweenAnimationBuilder<double>),
-    );
-    expect(transition.duration, Duration.zero);
+    final images = tester
+        .widgetList<CoordinatedGalleryImage>(
+          find.byType(CoordinatedGalleryImage),
+        )
+        .toList();
+    expect(images, hasLength(1));
+    expect(images.single.request.url, _sample.url);
+    expect(images.single.opacity, isNull);
   });
 
   testWidgets('sample promotion uses the bounded fast motion token', (
@@ -51,15 +55,30 @@ void main() {
     addTearDown(coordinator.dispose);
 
     await tester.pumpWidget(_app(coordinator));
-    expect(find.byType(TweenAnimationBuilder<double>), findsNothing);
+    expect(find.byType(CoordinatedGalleryImage), findsOneWidget);
 
     gate.complete();
     await tester.pump();
 
-    final transition = tester.widget<TweenAnimationBuilder<double>>(
-      find.byType(TweenAnimationBuilder<double>),
-    );
-    expect(transition.duration, const Duration(milliseconds: 120));
+    final duringFade = tester
+        .widgetList<CoordinatedGalleryImage>(
+          find.byType(CoordinatedGalleryImage),
+        )
+        .toList();
+    expect(duringFade, hasLength(2));
+    final sampleOpacity = duringFade.last.opacity as CurvedAnimation;
+    final fadeController = sampleOpacity.parent as AnimationController;
+    expect(fadeController.duration, const Duration(milliseconds: 120));
+    expect(find.byType(Opacity), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 130));
+    final afterFade = tester
+        .widgetList<CoordinatedGalleryImage>(
+          find.byType(CoordinatedGalleryImage),
+        )
+        .toList();
+    expect(afterFade, hasLength(1));
+    expect(afterFade.single.request.url, _sample.url);
   });
 
   testWidgets('unrelated completion does not duplicate an active sample wait', (
@@ -98,10 +117,14 @@ void main() {
     gate.complete();
     await tester.pump();
 
-    final transition = tester.widget<TweenAnimationBuilder<double>>(
-      find.byType(TweenAnimationBuilder<double>),
-    );
-    expect(transition.duration, Duration.zero);
+    final images = tester
+        .widgetList<CoordinatedGalleryImage>(
+          find.byType(CoordinatedGalleryImage),
+        )
+        .toList();
+    expect(images, hasLength(1));
+    expect(images.single.request.url, _sample.url);
+    expect(images.single.opacity, isNull);
   });
 
   testWidgets(
@@ -471,8 +494,18 @@ void main() {
     final firstFrame = frameBuilder(context, decoded, 0, false);
     expect(firstFrame, isA<Stack>());
     final stack = firstFrame as Stack;
-    final fade = stack.children.last as TweenAnimationBuilder<double>;
-    expect(fade.duration, const Duration(milliseconds: 120));
+    expect(identical(stack.children.last, decoded), isTrue);
+    final fadeController =
+        (image.opacity as CurvedAnimation).parent as AnimationController;
+    expect(fadeController.duration, const Duration(milliseconds: 120));
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    final afterFade = tester.widget<Image>(find.byType(Image));
+    expect(
+      identical(afterFade.frameBuilder!(context, decoded, 0, false), decoded),
+      isTrue,
+    );
   });
 
   testWidgets('gallery fade clamps long theme motion to 160ms', (tester) async {
@@ -499,9 +532,10 @@ void main() {
     final image = tester.widget<Image>(find.byType(Image));
     final context = tester.element(find.byType(Image));
     final result = image.frameBuilder!(context, const SizedBox(), 0, false);
-    final fade =
-        (result as Stack).children.last as TweenAnimationBuilder<double>;
-    expect(fade.duration, const Duration(milliseconds: 160));
+    expect(result, isA<Stack>());
+    final fadeController =
+        (image.opacity as CurvedAnimation).parent as AnimationController;
+    expect(fadeController.duration, const Duration(milliseconds: 160));
   });
 
   testWidgets(

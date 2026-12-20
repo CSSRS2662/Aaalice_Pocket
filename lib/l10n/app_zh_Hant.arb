@@ -2273,8 +2273,15 @@
   "preciseRef_addReference": "新增參考圖",
   "preciseRef_clearAll": "清空全部",
   "preciseRef_remove": "移除",
+  "preciseRef_addGroup": "新增參考群組",
+  "preciseRef_editGroup": "編輯參考群組",
+  "preciseRef_groupName": "群組名稱",
+  "preciseRef_groupMembers": "群組內的參考圖",
+  "preciseRef_ungroup": "取消群組",
+  "preciseRef_groupPartiallyEnabled": "部分參考圖已啟用",
+  "preciseRef_groupEmpty": "編輯群組即可加入圖片。",
   "preciseRef_referenceType": "參考型別",
-  "preciseRef_strength": "參考強度",
+  "preciseRef_strength": "強度",
   "preciseRef_fidelity": "保真度",
   "preciseRef_supportedModels": "若要使用精準參考，請選擇 V4.5、V5 Curated 或 V5 Full 標準模式。",
   "preciseRef_typeCharacter": "角色",
@@ -8256,5 +8263,6 @@
   "tagLibrary_favoritesFirstHint": "「全部」裡把收藏單獨排在最上面",
   "sendToHome_titleFor": "發送「{name}」",
   "@sendToHome_titleFor": {"placeholders": {"name": {"type": "String"}}},
-  "sendToHome_chooseTarget": "選擇加入的位置"
+  "sendToHome_chooseTarget": "選擇加入的位置",
+  "common_scrollToTop": "回到頂部"
 }

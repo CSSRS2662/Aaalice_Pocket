@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/cache/online_gallery_image_cache_manager.dart';
 import '../../../core/services/file_export_service.dart';
+import '../../../core/storage/local_storage_service.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/localization_extension.dart';
 import '../../../core/utils/media_mime_type.dart';
@@ -29,6 +30,7 @@ import '../../providers/reverse_prompt_provider.dart';
 import '../../providers/watermark_settings_provider.dart';
 import '../../services/gallery_prompt_projection_service.dart';
 import '../../services/generation_prompt_transfer_service.dart';
+import '../../services/image_generation_reuse_preferences.dart';
 import '../../widgets/common/app_toast.dart';
 import '../../widgets/online_gallery/gallery_detail_dialog.dart';
 import '../../widgets/online_gallery/gallery_generation_transfer_dialog.dart';
@@ -64,6 +66,7 @@ class OnlineGalleryDetailLauncher {
     try {
       final detail =
           preloadedDetail ??
+          _galleryNotifier.peekDetail(item) ??
           await _loadGalleryDetailWithProgress(context, item);
       if (detail == null) return;
       if (item.sourceId == GallerySourceId.quickTagCloud) {
@@ -532,6 +535,9 @@ class OnlineGalleryDetailLauncher {
       selectedSettings = await GalleryGenerationTransferDialog.show(
         dialogContext,
         configuration: configuration,
+        preferences: ImageGenerationReusePreferences(
+          ref.read(localStorageServiceProvider),
+        ),
       );
       if (selectedSettings == null || !dialogContext.mounted) return;
     }

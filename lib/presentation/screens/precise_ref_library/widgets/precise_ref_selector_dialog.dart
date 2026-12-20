@@ -13,6 +13,7 @@ import '../../../../data/services/precise_ref_library_storage_service.dart';
 import '../../../adaptive/adaptive_presenter.dart';
 import '../../../providers/grid_columns_provider.dart';
 import '../../../providers/precise_ref_library_provider.dart';
+import '../../../widgets/common/decoded_memory_image.dart';
 import '../../../widgets/gallery/gallery_scope_controls.dart';
 import '../../../widgets/gallery/library_masonry_grid.dart';
 import '../../../widgets/gallery/masonry_columns_action.dart';
@@ -515,8 +516,8 @@ class _SelectorItemState extends ConsumerState<_SelectorItem> {
           fit: StackFit.expand,
           children: [
             if (_thumbnail != null)
-              Image.memory(
-                _thumbnail!,
+              DecodedMemoryImage(
+                bytes: _thumbnail!,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
               )

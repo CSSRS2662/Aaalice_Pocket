@@ -166,32 +166,50 @@ class _Thumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cachedThumb = RepaintBoundary(
+      key: const ValueKey('mobile-workbench-tab-thumb'),
+      child: child,
+    );
     final position = this.position;
     if (position == null) {
       final appTheme = Theme.of(context).appTheme;
-      return AnimatedPositioned(
-        key: const ValueKey('mobile-workbench-tab-thumb'),
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : appTheme.normalDuration,
-        curve: appTheme.standardCurve,
-        left: segmentWidth * selectedIndex,
+      return Positioned(
+        left: 0,
         top: 0,
         bottom: 0,
         width: segmentWidth,
-        child: child,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: selectedIndex.toDouble()),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : appTheme.normalDuration,
+          curve: appTheme.standardCurve,
+          child: cachedThumb,
+          builder: (context, value, child) => Transform.translate(
+            offset: Offset(
+              segmentWidth * value.clamp(0, lastIndex.toDouble()),
+              0,
+            ),
+            child: child,
+          ),
+        ),
       );
     }
-    return ValueListenableBuilder<double>(
-      valueListenable: position,
-      child: child,
-      builder: (context, value, child) => Positioned(
-        key: const ValueKey('mobile-workbench-tab-thumb'),
-        left: segmentWidth * value.clamp(0, lastIndex.toDouble()),
-        top: 0,
-        bottom: 0,
-        width: segmentWidth,
-        child: child!,
+    return Positioned(
+      left: 0,
+      top: 0,
+      bottom: 0,
+      width: segmentWidth,
+      child: ValueListenableBuilder<double>(
+        valueListenable: position,
+        child: cachedThumb,
+        builder: (context, value, child) => Transform.translate(
+          offset: Offset(
+            segmentWidth * value.clamp(0, lastIndex.toDouble()),
+            0,
+          ),
+          child: child,
+        ),
       ),
     );
   }

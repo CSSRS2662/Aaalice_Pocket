@@ -26,11 +26,15 @@ class LayerPainter extends CustomPainter {
 
   static final Color _outsideFrameScrim = ImageViewportSurface.background
       .withValues(alpha: 0.72);
+  static final Paint _whiteBackgroundPaint = Paint()..color = Colors.white;
+  static final Paint _outsideFrameScrimPaint = Paint()
+    ..color = _outsideFrameScrim;
 
   /// 使用 renderNotifier 而非整个 state
   /// 这样只有在渲染相关变化时才会触发重绘
   /// 切换活动图层等 UI 操作不会导致画布重绘；
-  /// 涂蒙版时正在画的一笔画在蒙版层里，所以也跟随笔画预览重绘
+  /// 仅在蒙版层实时涂抹时跟随 maskStrokePreviewNotifier 重绘，
+  /// 普通图层绘画只重绘 StrokePreviewPainter，避免整幅图层画布无谓重绘。
   LayerPainter({
     required this.state,
     this.showTransparentCanvasBackground = false,
@@ -39,7 +43,7 @@ class LayerPainter extends CustomPainter {
   }) : super(
          repaint: Listenable.merge([
            state.renderNotifier,
-           state.strokePreviewNotifier,
+           state.maskStrokePreviewNotifier,
          ]),
        );
 
@@ -66,7 +70,7 @@ class LayerPainter extends CustomPainter {
         );
       }
     } else {
-      canvas.drawRect(frame, Paint()..color = Colors.white);
+      canvas.drawRect(frame, _whiteBackgroundPaint);
     }
 
     if (!revealOutsideFrame) {
@@ -98,7 +102,7 @@ class LayerPainter extends CustomPainter {
   void _drawOutsideFrameScrim(Canvas canvas, Rect frame) {
     canvas.save();
     canvas.clipRect(frame, clipOp: ui.ClipOp.difference);
-    canvas.drawPaint(Paint()..color = _outsideFrameScrim);
+    canvas.drawPaint(_outsideFrameScrimPaint);
     canvas.restore();
   }
 
@@ -107,7 +111,8 @@ class LayerPainter extends CustomPainter {
     // repaint: renderNotifier 已经处理了渲染相关的变化监听
     // shouldRepaint 只需处理 CustomPainter 本身的属性变化
     // 返回 false 避免工具切换等无关操作触发不必要的重绘
-    return showTransparentCanvasBackground !=
+    return state != oldDelegate.state ||
+        showTransparentCanvasBackground !=
             oldDelegate.showTransparentCanvasBackground ||
         revealOutsideFrame != oldDelegate.revealOutsideFrame ||
         devicePixelRatio != oldDelegate.devicePixelRatio;
@@ -167,11 +172,19 @@ class SelectionPainter extends CustomPainter {
   final Animation<double> animation;
   final bool suppressSelectionOverlay;
 
-  /// 缓存的选区路径
-  static Path? _cachedPath;
+  /// 按 Path 实例弱引用缓存 PathMetrics，避免每帧重新计算且随 Path 自动回收
+  static final Expando<List<ui.PathMetric>> _metricsCache =
+      Expando<List<ui.PathMetric>>('selectionMetrics');
 
-  /// 缓存的 PathMetrics（避免每帧重新计算）
-  static List<ui.PathMetric>? _cachedMetrics;
+  static final Paint _whiteStrokePaint = Paint()
+    ..color = Colors.white
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0;
+
+  static final Paint _blackStrokePaint = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0;
 
   /// 使用 renderNotifier 和 animation 的合并监听
   /// 只有渲染相关变化才会触发重绘
@@ -204,40 +217,25 @@ class SelectionPainter extends CustomPainter {
   /// 绘制蚂蚁线（选区边框动画）
   void _drawMarchingAnts(Canvas canvas, Path path) {
     // 白色底线
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
-    );
+    canvas.drawPath(path, _whiteStrokePaint);
 
-    // 黑色虚线（动画）
+    // 黑色虚线（合并所有虚线段进单一 Path，每帧仅一次 drawPath）
     final dashOffset = animation.value * 16.0;
-    final paint = Paint()
-      ..color = Colors.black
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    _drawDashedPath(canvas, path, paint, dashOffset);
+    _drawDashedPath(canvas, path, _blackStrokePaint, dashOffset);
   }
 
-  /// 绘制虚线路径（使用缓存的 PathMetrics）
+  /// 绘制虚线路径（使用缓存的 PathMetrics 并合并为单一 Path）
   void _drawDashedPath(
     Canvas canvas,
     Path path,
     Paint paint,
     double dashOffset,
   ) {
-    // 检查路径是否变化，仅在变化时重新计算 metrics
-    if (_cachedPath != path) {
-      _cachedPath = path;
-      _cachedMetrics = path.computeMetrics().toList();
-    }
+    final metrics = _metricsCache[path] ??= path.computeMetrics().toList();
+    if (metrics.isEmpty) return;
 
-    final metrics = _cachedMetrics;
-    if (metrics == null) return;
-
+    final combinedDashes = Path();
+    var hasDashes = false;
     for (final metric in metrics) {
       double distance = dashOffset % 16.0;
       bool draw = true;
@@ -247,20 +245,28 @@ class SelectionPainter extends CustomPainter {
         if (nextDistance > metric.length) break;
 
         if (draw) {
-          final extractPath = metric.extractPath(distance, nextDistance);
-          canvas.drawPath(extractPath, paint);
+          combinedDashes.addPath(
+            metric.extractPath(distance, nextDistance),
+            Offset.zero,
+          );
+          hasDashes = true;
         }
 
         distance = nextDistance + 4.0; // 间隔长度
         draw = !draw;
       }
     }
+
+    if (hasDashes) {
+      canvas.drawPath(combinedDashes, paint);
+    }
   }
 
   @override
   bool shouldRepaint(covariant SelectionPainter oldDelegate) {
-    // repaint Listenable 会自动触发重绘
-    return false;
+    return suppressSelectionOverlay != oldDelegate.suppressSelectionOverlay ||
+        state != oldDelegate.state ||
+        animation != oldDelegate.animation;
   }
 }
 

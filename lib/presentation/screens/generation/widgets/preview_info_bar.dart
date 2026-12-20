@@ -66,15 +66,23 @@ class PreviewInfoBar extends ConsumerWidget {
     final loadingSeed =
         seed == null && (generating || metadata?.isLoading == true);
     final params = ref.read(generationParamsNotifierProvider.notifier);
-    final currentParams = ref.watch(generationParamsNotifierProvider);
-    final locked =
-        seed != null && currentParams.seed == seed && params.isSeedLocked;
+    final infoParams = ref.watch(
+      generationParamsNotifierProvider.select(
+        (p) => (
+          seed: p.seed,
+          locked: seed != null && p.seed == seed && params.isSeedLocked,
+          supportsTransparentBackground:
+              p.capabilities.supportsTransparentBackground,
+        ),
+      ),
+    );
+    final locked = infoParams.locked;
     final width = this.width ?? image?.width;
     final height = this.height ?? image?.height;
     final onComparisonChanged = this.onComparisonChanged;
     final showTransparentBackground =
         context.interactionPolicy.touchAvailable &&
-        currentParams.capabilities.supportsTransparentBackground;
+        infoParams.supportsTransparentBackground;
 
     return SizedBox(
       height: PreviewInfoBar.heightFor(context),

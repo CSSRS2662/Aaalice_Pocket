@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../widgets/common/decoded_memory_image.dart';
 import '../../widgets/common/image_viewport_surface.dart';
 import '../../../core/agent/agent_types.dart';
 import '../../../core/agent/resources/agent_chat_resource_reference.dart';
@@ -693,14 +694,18 @@ class AgentChatMessages extends StatelessWidget {
     final Widget imageWidget;
     if (bytes != null) {
       size = controller.displaySizeForMessageImage(source, bytes);
-      imageWidget = Image.memory(
-        bytes,
+      imageWidget = SizedBox(
         width: size.width,
         height: size.height,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (_, __, ___) => _brokenImage(theme),
+        child: DecodedMemoryImage(
+          bytes: bytes,
+          maxLogicalWidth: size.width,
+          maxLogicalHeight: size.height,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, __, ___) => _brokenImage(theme),
+        ),
       );
     } else if (source.url case final url?) {
       size = const Size(180, 140);

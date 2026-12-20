@@ -368,6 +368,7 @@ class _FixedTagsSidebarState extends ConsumerState<FixedTagsSidebar> {
     List<TagLibraryEntry> libraryEntries,
     bool isListMode,
   ) {
+    final styleRanks = fixedState.styleRanks;
     return LayoutBuilder(
       builder: (context, constraints) {
         const panePadding = EdgeInsets.fromLTRB(8, 0, 8, 8);
@@ -445,6 +446,7 @@ class _FixedTagsSidebarState extends ConsumerState<FixedTagsSidebar> {
                   libraryEntries,
                   isListMode,
                   positiveHeight,
+                  styleRanks,
                 ),
               ),
               _buildNegativeResizeDivider(
@@ -476,6 +478,7 @@ class _FixedTagsSidebarState extends ConsumerState<FixedTagsSidebar> {
     List<TagLibraryEntry> libraryEntries,
     bool isListMode,
     double paneHeight,
+    Map<String, int> styleRanks,
   ) {
     final entryCount = sections.fold<int>(
       0,
@@ -537,6 +540,7 @@ class _FixedTagsSidebarState extends ConsumerState<FixedTagsSidebar> {
               categoryColor: categoryColor,
               libraryEntries: libraryEntries,
               isListMode: isListMode,
+              styleRank: styleRanks[entry.id],
               dragHandleBuilder: dragHandleBuilder,
             ),
       ),
@@ -840,10 +844,12 @@ class _FixedTagsSidebarState extends ConsumerState<FixedTagsSidebar> {
     required Color categoryColor,
     required List<TagLibraryEntry> libraryEntries,
     required bool isListMode,
+    int? styleRank,
     SidebarDragHandleBuilder? dragHandleBuilder,
   }) {
     final tile = SidebarEntryTile(
       entry: entry,
+      styleRank: styleRank,
       categoryColor: categoryColor,
       isListMode: isListMode,
       libraryEntry: resolveFixedTagLibraryEntry(entry, libraryEntries),

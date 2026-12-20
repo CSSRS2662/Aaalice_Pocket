@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../../core/utils/portable_logger.dart';
 import '../../models/gallery/nai_image_metadata.dart';
+import '../../models/gallery/nai_image_metadata_raw_decoder.dart';
 import 'metadata_parse_result.dart';
 
 /// Runs format-specific text decoders in stable precedence order.
@@ -308,8 +309,9 @@ class NovelAiParser implements MetadataParser {
         //   'UnifiedMetadataParser',
         // );
 
-        // 直接格式
-        if (json.containsKey('prompt')) {
+        // 直接格式（兼容只有 v4_prompt / v4_negative_prompt 结构化字段的 Comment）
+        if (json.containsKey('prompt') ||
+            NaiImageMetadataRawDecoder.hasStructuredPromptSection(json)) {
           // PortableLogger.d(
           //   'NovelAiParser: Found prompt field, creating metadata...',
           //   'UnifiedMetadataParser',

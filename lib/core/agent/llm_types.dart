@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -88,16 +89,31 @@ class ImageSource {
   final String? base64Data;
   final String? url;
 
+  static const int _maxDecodedCacheEntries = 24;
+  static final LinkedHashMap<String, Uint8List?> _decodedCache =
+      LinkedHashMap();
+
   Uint8List? get bytes {
     final data = base64Data;
     if (data == null) {
       return null;
     }
-    try {
-      return base64Decode(data);
-    } catch (_) {
-      return null;
+    if (_decodedCache.containsKey(data)) {
+      final cached = _decodedCache.remove(data);
+      _decodedCache[data] = cached;
+      return cached;
     }
+    Uint8List? decoded;
+    try {
+      decoded = base64Decode(data);
+    } catch (_) {
+      decoded = null;
+    }
+    _decodedCache[data] = decoded;
+    while (_decodedCache.length > _maxDecodedCacheEntries) {
+      _decodedCache.remove(_decodedCache.keys.first);
+    }
+    return decoded;
   }
 }
 

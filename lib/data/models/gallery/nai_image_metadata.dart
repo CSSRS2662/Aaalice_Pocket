@@ -247,63 +247,78 @@ class NaiImageMetadata with _$NaiImageMetadata {
         source: base.source,
       );
       if (reparsed == null || !reparsed.hasData) return base;
-      return base.copyWith(
-        prompt: _adoptsReparsedPrompt(base, reparsed)
-            ? reparsed.prompt
-            : base.prompt,
-        model: base.model ?? reparsed.model,
-        characterPrompts: base.characterPrompts.isEmpty
-            ? reparsed.characterPrompts
-            : base.characterPrompts,
-        characterNegativePrompts: base.characterNegativePrompts.isEmpty
-            ? reparsed.characterNegativePrompts
-            : base.characterNegativePrompts,
-        characterInfos: _mergeCharacterInfos(
-          base.characterInfos,
-          reparsed.characterInfos,
+      return projectFixedTagUsageSnapshot(
+        base.copyWith(
+          prompt: _adoptsReparsedPrompt(base, reparsed)
+              ? reparsed.prompt
+              : base.prompt,
+          negativePrompt:
+              base.negativePrompt.trim().isEmpty &&
+                  reparsed.negativePrompt.trim().isNotEmpty
+              ? reparsed.negativePrompt
+              : base.negativePrompt,
+          originalPrompt:
+              (base.originalPrompt == null ||
+                      base.originalPrompt!.trim().isEmpty) &&
+                  reparsed.originalPrompt != null &&
+                  reparsed.originalPrompt!.trim().isNotEmpty
+              ? reparsed.originalPrompt
+              : base.originalPrompt,
+          model: base.model ?? reparsed.model,
+          characterPrompts: base.characterPrompts.isEmpty
+              ? reparsed.characterPrompts
+              : base.characterPrompts,
+          characterNegativePrompts: base.characterNegativePrompts.isEmpty
+              ? reparsed.characterNegativePrompts
+              : base.characterNegativePrompts,
+          characterInfos: _mergeCharacterInfos(
+            base.characterInfos,
+            reparsed.characterInfos,
+          ),
+          characterUseCoords:
+              base.characterUseCoords ?? reparsed.characterUseCoords,
+          vibeReferences: base.vibeReferences.isEmpty
+              ? reparsed.vibeReferences
+              : base.vibeReferences,
+          varietyPlus: base.varietyPlus ?? reparsed.varietyPlus,
+          qualityToggle: base.qualityToggle ?? reparsed.qualityToggle,
+          qualityTier: base.qualityTier ?? reparsed.qualityTier,
+          fixedPrefixTags: base.fixedPrefixTags.isEmpty
+              ? reparsed.fixedPrefixTags
+              : base.fixedPrefixTags,
+          fixedSuffixTags: base.fixedSuffixTags.isEmpty
+              ? reparsed.fixedSuffixTags
+              : base.fixedSuffixTags,
+          fixedNegativePrefixTags: base.fixedNegativePrefixTags.isEmpty
+              ? reparsed.fixedNegativePrefixTags
+              : base.fixedNegativePrefixTags,
+          fixedNegativeSuffixTags: base.fixedNegativeSuffixTags.isEmpty
+              ? reparsed.fixedNegativeSuffixTags
+              : base.fixedNegativeSuffixTags,
+          fixedTagUsageData:
+              base.fixedTagUsageData ?? reparsed.fixedTagUsageData,
+          hasRecordedFixedTagFields:
+              base.hasRecordedFixedTagFields ||
+              reparsed.hasRecordedFixedTagFields,
+          promptGroupData: base.promptGroupData ?? reparsed.promptGroupData,
+          qualityTags: base.qualityTags.isEmpty
+              ? reparsed.qualityTags
+              : base.qualityTags,
+          transparentBackground:
+              base.transparentBackground ?? reparsed.transparentBackground,
+          preciseReferenceImages: base.preciseReferenceImages.isEmpty
+              ? reparsed.preciseReferenceImages
+              : base.preciseReferenceImages,
+          preciseReferenceTypes: base.preciseReferenceTypes.isEmpty
+              ? reparsed.preciseReferenceTypes
+              : base.preciseReferenceTypes,
+          preciseReferenceStrengths: base.preciseReferenceStrengths.isEmpty
+              ? reparsed.preciseReferenceStrengths
+              : base.preciseReferenceStrengths,
+          preciseReferenceFidelities: base.preciseReferenceFidelities.isEmpty
+              ? reparsed.preciseReferenceFidelities
+              : base.preciseReferenceFidelities,
         ),
-        characterUseCoords:
-            base.characterUseCoords ?? reparsed.characterUseCoords,
-        vibeReferences: base.vibeReferences.isEmpty
-            ? reparsed.vibeReferences
-            : base.vibeReferences,
-        varietyPlus: base.varietyPlus ?? reparsed.varietyPlus,
-        qualityToggle: base.qualityToggle ?? reparsed.qualityToggle,
-        qualityTier: base.qualityTier ?? reparsed.qualityTier,
-        fixedPrefixTags: base.fixedPrefixTags.isEmpty
-            ? reparsed.fixedPrefixTags
-            : base.fixedPrefixTags,
-        fixedSuffixTags: base.fixedSuffixTags.isEmpty
-            ? reparsed.fixedSuffixTags
-            : base.fixedSuffixTags,
-        fixedNegativePrefixTags: base.fixedNegativePrefixTags.isEmpty
-            ? reparsed.fixedNegativePrefixTags
-            : base.fixedNegativePrefixTags,
-        fixedNegativeSuffixTags: base.fixedNegativeSuffixTags.isEmpty
-            ? reparsed.fixedNegativeSuffixTags
-            : base.fixedNegativeSuffixTags,
-        fixedTagUsageData: base.fixedTagUsageData ?? reparsed.fixedTagUsageData,
-        hasRecordedFixedTagFields:
-            base.hasRecordedFixedTagFields ||
-            reparsed.hasRecordedFixedTagFields,
-        promptGroupData: base.promptGroupData ?? reparsed.promptGroupData,
-        qualityTags: base.qualityTags.isEmpty
-            ? reparsed.qualityTags
-            : base.qualityTags,
-        transparentBackground:
-            base.transparentBackground ?? reparsed.transparentBackground,
-        preciseReferenceImages: base.preciseReferenceImages.isEmpty
-            ? reparsed.preciseReferenceImages
-            : base.preciseReferenceImages,
-        preciseReferenceTypes: base.preciseReferenceTypes.isEmpty
-            ? reparsed.preciseReferenceTypes
-            : base.preciseReferenceTypes,
-        preciseReferenceStrengths: base.preciseReferenceStrengths.isEmpty
-            ? reparsed.preciseReferenceStrengths
-            : base.preciseReferenceStrengths,
-        preciseReferenceFidelities: base.preciseReferenceFidelities.isEmpty
-            ? reparsed.preciseReferenceFidelities
-            : base.preciseReferenceFidelities,
       );
     } catch (_) {
       return base;
@@ -426,8 +441,11 @@ NaiImageMetadata _rawMetadataFromFields(NaiImageMetadataFields fields) =>
       promptGroupData: fields.promptGroupData,
     );
 
-/// 旧缓存可能早于自动文本段或数据集前缀的剥离规则，此时改用重新解析的结果。
+/// 旧缓存可能早于结构化 base_caption 回退、自动文本段或数据集前缀的剥离规则，此时改用重新解析的结果。
 bool _adoptsReparsedPrompt(NaiImageMetadata base, NaiImageMetadata reparsed) {
+  if (base.prompt.trim().isEmpty && reparsed.prompt.trim().isNotEmpty) {
+    return true;
+  }
   if (reparsed.prompt == reparsed.originalPrompt) return false;
   if (base.prompt == base.originalPrompt) return true;
   return NovelAiDatasetPrefix.hasFurryPrefix(base.prompt) &&
@@ -454,6 +472,7 @@ bool _rawJsonMayContainUpgrade(String raw) {
     'aaalice_fixed_tags',
     'aaalice_prompt_groups',
     'v4_prompt',
+    'v4_negative_prompt',
     'char_captions',
   ];
   return markers.any(text.contains);

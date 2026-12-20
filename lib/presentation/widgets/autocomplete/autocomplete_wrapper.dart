@@ -262,46 +262,33 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
     if (!mounted || _orchestrator != null) return;
     _orchestrator = ref.read(autocompleteServicesProvider).createOrchestrator()
       ..addListener(_onCompletionStateChanged);
-    _updateCursorMetrics();
   }
 
   void _scheduleCursorMetricsUpdate() {
-    if (_cursorMetricsScheduled) return;
+    if (_overlayEntry == null || _cursorMetricsScheduled) return;
     _cursorMetricsScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _cursorMetricsScheduled = false;
+      if (_overlayEntry == null) return;
       _updateCursorMetrics();
     });
   }
 
-  void _updateCursorMetrics() {
+  void _updateCursorMetrics({bool? reveal}) {
     if (!mounted) return;
     final anchorContext = _anchorKey.currentContext;
     if (anchorContext == null) return;
-    if (_overlayEntry != null && _hasInputFocus) {
-      AutocompleteUtils.revealCaret(anchorContext);
-    }
-    final isMultiline = AutocompleteUtils.isMultilineTextInput(
+    final metrics = AutocompleteUtils.measureCursorMetrics(
       context: anchorContext,
+      controller: widget.controller,
+      textStyle: widget.textStyle,
+      contentPadding: widget.contentPadding,
       maxLines: widget.maxLines,
       expands: widget.expands,
+      revealCaret: reveal ?? (_overlayEntry != null && _hasInputFocus),
     );
-    final nextOffset = isMultiline
-        ? AutocompleteUtils.getCursorOffset(
-            context: anchorContext,
-            controller: widget.controller,
-            textStyle: widget.textStyle,
-            contentPadding: widget.contentPadding,
-            maxLines: widget.maxLines,
-            expands: widget.expands,
-          )
-        : null;
-    final nextLineHeight = isMultiline
-        ? AutocompleteUtils.getPreferredLineHeight(
-            context: anchorContext,
-            textStyle: widget.textStyle,
-          )
-        : 0.0;
+    final nextOffset = metrics.cursorOffset;
+    final nextLineHeight = metrics.lineHeight;
     if (_cursorOffset == nextOffset && _caretLineHeight == nextLineHeight) {
       return;
     }
@@ -859,10 +846,12 @@ class _AutocompleteWrapperState extends ConsumerState<AutocompleteWrapper> {
       currentEntry.markNeedsBuild();
       return;
     }
+    _updateCursorMetrics(reveal: _hasInputFocus);
     final entry = OverlayEntry(builder: _buildOverlay);
     _overlayEntry = entry;
     Overlay.of(context, rootOverlay: true).insert(entry);
     widget.overlayHandle?.attach(_stepBack);
+    _scheduleCursorMetricsUpdate();
   }
 
   Widget _buildOverlay(BuildContext overlayContext) {

@@ -16,12 +16,12 @@
   },
   "files": {
     "model.onnx": {
-      "sha256": "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88",
-      "bytes": 118346824
+      "sha256": "8e7c8178466f82820aeaf9a6a5e5aabbd249b602ac4fa009d189e3fb093985ce",
+      "bytes": 44919496
     },
     "tokenizer.json": {
-      "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
-      "bytes": 17082730
+      "sha256": "e559b271a9991b57c3e2a7510f78be60a2a967050f7cdc52991fd5ef69873bc3",
+      "bytes": 2138610
     },
     "vectors.i8": {
       "sha256": "77b8ec54f37e8098d091e86d78a27961e9c16bcdd374d71942ef04b0ea7a4926",
@@ -1719,5 +1719,13 @@
         }
       }
     }
+  },
+  "vocab_pruning": {
+    "strategy": "zh_en_domain_kana_balanced",
+    "original_vocab": 250002,
+    "pruned_vocab": 58820,
+    "ascii_rank_cutoff": 65000,
+    "include_kana": true,
+    "source_model_sha256": "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88"
   }
 }

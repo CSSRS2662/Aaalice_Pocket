@@ -61,69 +61,65 @@ class ImageCardFrame extends StatelessWidget {
             width: selected || previewActive ? 2 : 1,
           )
         : null;
+    final boxShadow = hovered
+        ? [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.16),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ]
+        : restingShadow
+        ? [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ]
+        : null;
+    final card = AnimatedContainer(
+      width: width,
+      height: height,
+      duration: reduceMotion ? Duration.zero : theme.appTheme.fastDuration,
+      curve: theme.appTheme.standardCurve,
+      transform: Matrix4.translationValues(
+        0,
+        !reduceMotion && hovered ? -hoverLift : 0,
+        0,
+      ),
+      decoration: BoxDecoration(
+        color: ImageViewportSurface.background,
+        borderRadius: edge,
+        boxShadow: boxShadow,
+      ),
+      // The selection/focus border must not resize the media viewport.
+      foregroundDecoration: BoxDecoration(borderRadius: edge, border: border),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(clipRadius ?? radius),
+        child:
+            information == null &&
+                badges.isEmpty &&
+                actions == null &&
+                overlays.isEmpty
+            ? child
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  child,
+                  if (information != null) information!,
+                  ...badges,
+                  if (actions != null) actions!,
+                  ...overlays,
+                ],
+              ),
+      ),
+    );
+    if (!hoverScaleEnabled) return card;
     return ImageCardHoverMotion(
       hovered: hovered,
-      enabled: hoverScaleEnabled && animate,
-      child: AnimatedContainer(
-        width: width,
-        height: height,
-        duration: reduceMotion ? Duration.zero : theme.appTheme.fastDuration,
-        curve: theme.appTheme.standardCurve,
-        transform: Matrix4.translationValues(
-          0,
-          !reduceMotion && hovered ? -hoverLift : 0,
-          0,
-        ),
-        decoration: BoxDecoration(
-          color: ImageViewportSurface.background,
-          borderRadius: edge,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(
-                alpha: hovered
-                    ? 0.16
-                    : restingShadow
-                    ? 0.08
-                    : 0,
-              ),
-              blurRadius: hovered
-                  ? 14
-                  : restingShadow
-                  ? 6
-                  : 0,
-              offset: Offset(
-                0,
-                hovered
-                    ? 6
-                    : restingShadow
-                    ? 2
-                    : 0,
-              ),
-            ),
-          ],
-        ),
-        // The selection/focus border must not resize the media viewport.
-        foregroundDecoration: BoxDecoration(borderRadius: edge, border: border),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(clipRadius ?? radius),
-          child:
-              information == null &&
-                  badges.isEmpty &&
-                  actions == null &&
-                  overlays.isEmpty
-              ? child
-              : Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    child,
-                    if (information != null) information!,
-                    ...badges,
-                    if (actions != null) actions!,
-                    ...overlays,
-                  ],
-                ),
-        ),
-      ),
+      enabled: animate,
+      child: card,
     );
   }
 }

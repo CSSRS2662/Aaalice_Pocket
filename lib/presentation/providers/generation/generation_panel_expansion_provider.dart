@@ -32,9 +32,13 @@ extension GenerationWorkbenchPanelStorage on GenerationWorkbenchPanel {
 }
 
 class GenerationPanelExpansionState {
-  const GenerationPanelExpansionState(this._values);
+  const GenerationPanelExpansionState(
+    this._values, {
+    this.collapsedPreciseReferenceGroupIds = const {},
+  });
 
   final Map<GenerationWorkbenchPanel, bool> _values;
+  final Set<String> collapsedPreciseReferenceGroupIds;
 
   bool isExpanded(GenerationWorkbenchPanel panel) =>
       _values[panel] ?? panel.defaultExpanded;
@@ -45,6 +49,7 @@ class GenerationPanelExpansionState {
   ) {
     return GenerationPanelExpansionState(
       Map.unmodifiable({..._values, panel: expanded}),
+      collapsedPreciseReferenceGroupIds: collapsedPreciseReferenceGroupIds,
     );
   }
 }
@@ -61,11 +66,17 @@ class GenerationPanelExpansionNotifier
 
   @override
   GenerationPanelExpansionState build() {
+    final collapsed = _storage.getSetting<dynamic>(
+      StorageKeys.preciseRefCollapsedGroupIds,
+    );
     return GenerationPanelExpansionState(
       Map.unmodifiable({
         for (final panel in GenerationWorkbenchPanel.values)
           panel: _readExpanded(panel),
       }),
+      collapsedPreciseReferenceGroupIds: collapsed is List
+          ? Set.unmodifiable(collapsed.whereType<String>())
+          : const {},
     );
   }
 
@@ -80,11 +91,31 @@ class GenerationPanelExpansionNotifier
   ) async {
     if (state.isExpanded(panel) == expanded) return;
     state = state.copyWith(panel, expanded);
+    await _save(panel.storageKey, expanded);
+  }
+
+  Future<void> setPreciseReferenceGroupExpanded(
+    String groupId,
+    bool expanded,
+  ) async {
+    final collapsed = {...state.collapsedPreciseReferenceGroupIds};
+    final changed = expanded
+        ? collapsed.remove(groupId)
+        : collapsed.add(groupId);
+    if (!changed) return;
+    state = GenerationPanelExpansionState(
+      state._values,
+      collapsedPreciseReferenceGroupIds: Set.unmodifiable(collapsed),
+    );
+    await _save(StorageKeys.preciseRefCollapsedGroupIds, collapsed.toList());
+  }
+
+  Future<void> _save(String key, Object value) async {
     try {
-      await _storage.setSetting(panel.storageKey, expanded);
+      await _storage.setSetting(key, value);
     } catch (error, stackTrace) {
       AppLogger.e(
-        'Failed to persist ${panel.name} panel expansion state',
+        'Failed to persist expansion state for $key',
         error,
         stackTrace,
         'GenerationPanelExpansion',
